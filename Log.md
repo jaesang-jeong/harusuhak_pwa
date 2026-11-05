@@ -30,3 +30,14 @@
 - npm test (node test-bank.js) → 총 56개 교육과정 유형 × [하/중/상] 난이도 1,568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
 3. 미해결 / 제안:
 - 없음 (전체 56개 단원 상·중·하 난이도 완성 및 무결성 검증 완료)
+
+
+## 2026-11-05 14:08 — GitHub 원격 저장소 동기화 (commit & push)
+
+[DONE]
+1. 수정 파일:
+- .gitignore : Windows Zone.Identifier 메타데이터 파일 제외 설정 추가
+2. 검증:
+- git status & git push origin main → https://github.com/jaesang-jeong/harusuhak_pwa.git main 브랜치 푸시 성공 (ea9fdec)
+3. 미해결 / 제안:
+- 없음
