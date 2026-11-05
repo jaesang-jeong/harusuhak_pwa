@@ -498,8 +498,63 @@ h1 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.meta-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
-  margin-bottom: 8px;
+}
+
+.diff-selector {
+  display: inline-flex;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.diff-chip {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.diff-chip:hover {
+  color: var(--ink);
+}
+
+.diff-chip.active {
+  background: var(--ink);
+  color: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.diff-chip[data-diff="하"].active {
+  background: #2b7a4b;
+  color: #fff;
+}
+
+.diff-chip[data-diff="중"].active {
+  background: #335c67;
+  color: #fff;
+}
+
+.diff-chip[data-diff="상"].active {
+  background: #b83a24;
+  color: #fff;
 }
 
 .std-badge {

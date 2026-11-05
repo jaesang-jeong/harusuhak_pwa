@@ -60,8 +60,27 @@ for (const lv of levels) {
     assert.strictEqual(p1.question, p2.question, `동일 날짜 시드 일관성 실패 (${tpl.id})`);
     assert.deepStrictEqual(p1.options, p2.options, `동일 날짜 보기 일관성 실패 (${tpl.id})`);
 
+    // 상·중·하 난이도별 생성 무결성 검증
+    for (const diff of ['하', '중', '상']) {
+      const pDiff = generateProblem({
+        level: lv,
+        dayIdx,
+        dateKey: '2026-10-30',
+        variant: 1,
+        difficulty: diff,
+        templateId: tpl.id
+      });
+      totalInstancesTested++;
+      assert(pDiff.question && pDiff.question.length > 8, `난이도 [${diff}] 지문 오류 (${tpl.id})`);
+      assert(Array.isArray(pDiff.options) && pDiff.options.length === 4, `난이도 [${diff}] 보기 개수 오류 (${tpl.id})`);
+      const diffOpts = new Set(pDiff.options);
+      assert.strictEqual(diffOpts.size, 4, `난이도 [${diff}] 중복 보기 발생 (${tpl.id}): ${JSON.stringify(pDiff.options)}`);
+      assert(pDiff.answerIndex >= 0 && pDiff.answerIndex < 4, `난이도 [${diff}] 정답 인덱스 범위 오류 (${tpl.id})`);
+      assert(Array.isArray(pDiff.steps) && pDiff.steps.length >= 2, `난이도 [${diff}] 해설 단계 누락 (${tpl.id})`);
+    }
+
     console.log(
-      `  ✓ ${tpl.id} ${tpl.standardCode} ${tpl.unit} -> 25회 변형 생성 중 고유 문항 ${uniqueQuestions.size}종 확인`
+      `  ✓ ${tpl.id} ${tpl.standardCode} ${tpl.unit} -> 25회 변형 및 [하/중/상] 난이도 전체 검증 통과 (고유 문항 ${uniqueQuestions.size}종)`
     );
   });
   console.log('');

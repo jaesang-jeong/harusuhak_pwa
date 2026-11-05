@@ -31,6 +31,7 @@
   // 개발/테스트용 날짜 시뮬레이션 오프셋 (기본 0 = 실제 오늘)
   let simDateObj = null; // null이면 실제 오늘 날짜 사용
   let currentVariant = 0; // 0이면 오늘의 공식 문제, 1 이상이면 숫자 변형 연습 문제
+  let currentDifficulty = localStorage.getItem('hs_difficulty') || '중'; // '하' | '중' | '상'
   let customTemplateId = null; // 교육과정 문제은행에서 특정 유형을 직접 선택한 경우
 
   let currentProblem = null;
@@ -198,7 +199,8 @@
       dayIdx,
       dateKey: dKey,
       variant: currentVariant,
-      templateId: customTemplateId
+      templateId: customTemplateId,
+      difficulty: currentDifficulty
     });
 
     // 메타데이터 표시
@@ -210,6 +212,14 @@
     $('unit-badge').textContent = currentProblem.unit;
     $('diff-badge').textContent = currentProblem.difficulty;
     $('source-ref-text').textContent = `📚 출처: ${currentProblem.sourceRef}`;
+
+    // 난이도 칩 선택 상태 동기화
+    const diffSelector = $('diff-selector');
+    if (diffSelector) {
+      diffSelector.querySelectorAll('.diff-chip').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.diff === (currentProblem.difficultyLevel || currentDifficulty));
+      });
+    }
 
     const varTag = $('variant-tag');
     if (currentVariant === 0 && !customTemplateId) {
@@ -367,6 +377,8 @@
       templateId: currentProblem.templateId,
       standardCode: currentProblem.standardCode,
       unit: currentProblem.unit,
+      difficultyLevel: currentProblem.difficultyLevel || currentDifficulty,
+      difficulty: currentProblem.difficulty,
       variant: currentVariant,
       question: currentProblem.question,
       selectedText: currentProblem.options[selectedOption],
@@ -627,6 +639,22 @@
     $('hint-btn').onclick = () => {
       $('hint-box').classList.toggle('show');
     };
+
+    // 난이도 선택 칩 이벤트
+    const diffSelector = $('diff-selector');
+    if (diffSelector) {
+      diffSelector.querySelectorAll('.diff-chip').forEach(btn => {
+        btn.onclick = () => {
+          const newDiff = btn.dataset.diff;
+          if (currentDifficulty !== newDiff) {
+            currentDifficulty = newDiff;
+            localStorage.setItem('hs_difficulty', currentDifficulty);
+            renderHomeView();
+            toast(`난이도를 [${newDiff}]으로 변경하여 새로운 문제를 출제했어!`);
+          }
+        };
+      });
+    }
 
     // 정답 확인 및 숫자 변형 문제 풀기
     $('check-btn').onclick = handleCheckAnswer;

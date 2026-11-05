@@ -111,9 +111,16 @@
 
         <section class="question-card" id="question-card">
           <div class="curriculum-meta-bar">
-            <span class="std-badge" id="std-badge">[9수02-04]</span>
-            <span class="unit-badge" id="unit-badge">중1 · 일차방정식</span>
-            <span class="diff-badge" id="diff-badge">★★☆ 표준</span>
+            <div class="meta-left">
+              <span class="std-badge" id="std-badge">[9수02-04]</span>
+              <span class="unit-badge" id="unit-badge">중1 · 일차방정식</span>
+              <span class="diff-badge" id="diff-badge">★★☆ 표준</span>
+            </div>
+            <div class="diff-selector" id="diff-selector" role="group" aria-label="난이도 선택">
+              <button type="button" class="diff-chip" data-diff="하" title="기초 개념 및 교과서 기본 예제">하 (기초)</button>
+              <button type="button" class="diff-chip active" data-diff="중" title="표준 내신 및 학력평가 기본 유형">중 (표준)</button>
+              <button type="button" class="diff-chip" data-diff="상" title="블랙라벨·쎈C 및 학평 4점 기출 킬러">상 (심화·기출)</button>
+            </div>
           </div>
           <div class="source-ref">
             <span id="source-ref-text">📚 출처: 교과서 대표 유형</span>
