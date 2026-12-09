@@ -41,3 +41,18 @@
 - git status & git push origin main → https://github.com/jaesang-jeong/harusuhak_pwa.git main 브랜치 푸시 성공 (ea9fdec)
 3. 미해결 / 제안:
 - 없음
+
+
+## 2026-12-10 08:07 — Service Worker(sw.js) 오프라인 캐시 전략 및 차분한 PWA 업데이트 UX 개선
+
+[DONE]
+1. 수정 파일:
+- sw.js : 캐시 버전(harusuhak-v3) 갱신, 비강제 업데이트(SKIP_WAITING 메시지 기반), 네비게이션 Network-First + ./index.html 폴백, 정적 자산 Stale-While-Revalidate + event.waitUntil 보장 및 503 오프라인 폴백 응답 적용
+- index.html : 헤더 하단 새 버전 업데이트 안내 배너(#update-banner) 및 설정 탭 네트워크 상태 뱃지(#net-status-badge)·수동 업데이트 확인 버튼(#sw-check-update-btn) 추가
+- styles.css : 디지털 학습지 톤에 맞춘 .update-banner 및 .net-badge 스타일 추가
+- app.js : Service Worker 생명주기 추적(waiting 감지, 비강제 배너 제어, controllerchange 안전 새로고침), 설정 탭 실제 SW/네트워크 상태 반영, online/offline 및 visibilitychange 업데이트 확인 연동
+2. 검증:
+- node --check sw.js && node --check app.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+3. 미해결 / 제안:
+- 실제 HTTP/HTTPS 브라우저 환경에서 구버전 SW → 신버전 SW 전환 시 업데이트 배너 표시 및 오프라인 새로고침 동작 수동 확인 권장
