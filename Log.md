@@ -53,3 +53,14 @@
 - 56개 유형 × [하/중/상] × 200 시드(총 33,600문항) 정밀 스캔 → 부동소수점 오차·무한소수·계수 `1x`/`1i`·`x^1`·`(x±0)`·`0.010`·이중 공백·부호 충돌·`/1` 보기·폴백 깨짐 0건 확인
 3. 미해결 / 제안:
 - 없음
+## 2026-12-09 21:43 — 난이도별 공식 풀이 기록 충돌 수정 및 수식·오답노트 HTML 이스케이프 적용
+
+[DONE]
+1. 수정 파일:
+- app.js : 상태 초기화/유틸리티, calcStreak, renderHomeView, showSolutionFeedback, handleCheckAnswer, renderCurriculumBankView, renderHistoryView, 난이도 칩 핸들러 : 난이도별 공식 풀이 기록 키(`level_dateKey_difficulty`) 분리 및 레거시 키 하위 호환 조회, `escapeHtml()` 적용으로 부등호 깨짐 및 Stored-XSS 방어
+2. 검증:
+- node --check app.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 node -e 목 DOM/localStorage 검증 → 난이도별 독립 기록·레거시 하위 호환·연속 학습(3일) 계산·부등호 및 XSS payload 이스케이프·오답노트 재도전 난이도 복원 통과
+3. 미해결 / 제안:
+- 실제 브라우저에서 `index.html` 로드 후 난이도 전환 및 오답노트 UI 수동 확인 권장
