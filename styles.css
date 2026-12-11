@@ -833,6 +833,72 @@ h1 {
   color: #2f362b;
 }
 
+.misconception-box {
+  margin: 10px 0;
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: var(--wrong-bg);
+  border: 1px solid var(--wrong-border);
+  color: var(--wrong-ink);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.misconception-box strong {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.misconception-box p {
+  margin: 0;
+}
+
+.trap-details {
+  margin-top: 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 9px 12px;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.trap-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.trap-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: grid;
+  gap: 6px;
+}
+
+.trap-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  line-height: 1.5;
+}
+
+.trap-letter {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  margin-top: 1px;
+}
+
 /* 오늘의 개념 한입 */
 .concept {
   background: var(--paper);
@@ -1051,6 +1117,17 @@ h1 {
   font-size: 13.5px;
   font-weight: 700;
   margin-bottom: 8px;
+  line-height: 1.45;
+}
+
+.history-reason {
+  font-size: 12px;
+  color: var(--wrong-ink);
+  background: var(--wrong-bg);
+  border-left: 3px solid var(--wrong-border);
+  border-radius: 6px;
+  padding: 6px 9px;
+  margin: 0 0 10px;
   line-height: 1.45;
 }
 

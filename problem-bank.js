@@ -95,13 +95,25 @@
   }
 
   function buildChoiceSet(rng, correct, distractors, fallbackGenerator) {
-    const correctStr = String(correct);
-    const unique = [correctStr];
+    const normalizeChoice = (item) => {
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        return {
+          text: String(item.text ?? ''),
+          reason: item.reason ? String(item.reason) : ''
+        };
+      }
+      return { text: String(item), reason: '' };
+    };
+
+    const correctEntry = normalizeChoice(correct);
+    const unique = [correctEntry];
+    const seen = new Set([correctEntry.text]);
 
     for (const d of distractors) {
-      const s = String(d);
-      if (s && !unique.includes(s)) {
-        unique.push(s);
+      const entry = normalizeChoice(d);
+      if (entry.text && !seen.has(entry.text)) {
+        seen.add(entry.text);
+        unique.push(entry);
       }
       if (unique.length === 4) break;
     }
@@ -112,26 +124,30 @@
       if (typeof fallbackGenerator === 'function') {
         candidate = String(fallbackGenerator(attempt));
       } else {
-        const num = parseFloat(correctStr.replace(/[^0-9.-]/g, ''));
+        const num = parseFloat(correctEntry.text.replace(/[^0-9.-]/g, ''));
         if (!isNaN(num)) {
-          const suffix = correctStr.replace(/[0-9.,-]/g, '');
+          const suffix = correctEntry.text.replace(/[0-9.,-]/g, '');
           candidate = comma(num + attempt * (attempt % 2 === 0 ? 1 : -1)) + suffix;
         } else {
-          candidate = correctStr + ' (' + attempt + ')';
+          candidate = correctEntry.text + ' (' + attempt + ')';
         }
       }
-      if (candidate && !unique.includes(candidate)) {
-        unique.push(candidate);
+      if (candidate && !seen.has(candidate)) {
+        seen.add(candidate);
+        unique.push({ text: candidate, reason: '' });
       }
       attempt++;
       if (attempt > 30) break;
     }
 
     const shuffled = rng.shuffle(unique.slice(0, 4));
-    const answerIndex = shuffled.indexOf(correctStr);
+    const options = shuffled.map(item => item.text);
+    const optionReasons = shuffled.map(item => item.reason);
+    const answerIndex = options.indexOf(correctEntry.text);
     return {
-      options: shuffled,
-      answerIndex: answerIndex >= 0 ? answerIndex : 0
+      options,
+      answerIndex: answerIndex >= 0 ? answerIndex : 0,
+      optionReasons
     };
   }
 
@@ -939,13 +955,15 @@
             const rem = totalLit % bottles;
             const mixedStr = rem === 0 ? `${whole}L` : `${whole}과 ${rem / g}/${bottles / g}L`;
 
-            const correct = `${mixedStr} (${redFrac}L)`;
+            const correct = `${mixedStr}`;
+            const wrongRem = rem + 1 < bottles ? rem + 1 : Math.max(1, rem - 1);
             const distractors = [
-              `${bottles / g}/${totalLit / g}L`,
-              `${whole}과 ${(rem + 1) % bottles}/${bottles}L`,
-              `${whole + 1}L`
+              { text: `${bottles / g}/${totalLit / g}L`, reason: '나누는 수(병의 수)와 나누어지는 수(물의 양)의 분자·분모를 거꾸로 놓은 오답입니다.' },
+              { text: `${whole}과 ${wrongRem}/${bottles}L`, reason: '가분수를 대분수로 고치는 과정에서 나머지를 잘못 구한 오답입니다.' },
+              { text: `${whole + 1}L`, reason: '나머지 분수 부분을 무시하고 몫을 올림해 정수로 계산한 오답입니다.' },
+              { text: `${Math.max(1, whole - 1)}L`, reason: '나눗셈의 몫을 실제보다 작게 어림한 오답입니다.' }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -953,6 +971,7 @@
               variablesInfo: { 전체물: `${totalLit}L`, 병수: `${bottles}개` },
               options,
               answerIndex,
+              optionReasons,
               hint: `(전체 물의 양) ÷ (병의 개수) = ${totalLit} ÷ ${bottles} = ${totalLit}/${bottles} 로 나타낸 뒤 대분수로 정리해 보세요.`,
               steps: [
                 `한 병에 담기는 물의 양은 전체 양을 병의 개수로 나눈 ${totalLit} ÷ ${bottles} = ${totalLit}/${bottles}L 입니다.`,
@@ -1372,11 +1391,11 @@
 
             const correct = `${totalMatches}개 (대응식: ${shape.rule})`;
             const distractors = [
-              `${shape.base * n}개 (겹치는 변 미고려 오산)`,
-              `${shape.diff * n}개 (첫 도형 변 1개 누락)`,
-              `${totalMatches + shape.diff}개 (대응식: ${shape.diff} × □ + ${shape.diff + 1})`
+              { text: `${shape.base * n}개 (대응식: ${shape.base} × □)`, reason: '도형을 이어 붙일 때 겹치는 변 1개를 고려하지 않고 변의 수를 그대로 곱한 오답입니다.' },
+              { text: `${shape.diff * n}개 (대응식: ${shape.diff} × □)`, reason: '첫 번째 도형을 완성하는 데 필요한 추가 변 1개(+1)를 누락한 오답입니다.' },
+              { text: `${totalMatches + shape.diff}개 (대응식: ${shape.diff} × □ + ${shape.diff + 1})`, reason: '대응 관계식의 상수항을 잘못 세워 성냥개비가 더 많게 계산된 오답입니다.' }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -1384,6 +1403,7 @@
               variablesInfo: { 도형: shape.name, 도형개수: n, 필요한성냥개비: totalMatches },
               options,
               answerIndex,
+              optionReasons,
               hint: `첫 번째 도형에는 ${shape.base}개가 필요하지만, 다음 도형부터는 겹치는 변 1개를 제외하고 ${shape.diff}개씩만 추가됩니다. 대응식은 ○ = ${shape.rule} 입니다.`,
               steps: [
                 `첫 번째 ${shape.name}에 성냥개비 ${shape.base}개가 필요하고, 이후 1개 이어 붙일 때마다 변 1개가 겹치므로 ${shape.diff}개씩 늘어납니다.`,
@@ -1666,13 +1686,14 @@
             const num = Math.pow(p1, e1) * Math.pow(p2, e2);
             const divisorCount = (e1 + 1) * (e2 + 1);
 
-            const correct = `${divisorCount}개 (${p1}^${e1} × ${p2}^${e2})`;
+            const correct = `${divisorCount}개`;
             const distractors = [
-              `${e1 * e2}개 (지수끼리 곱하는 오산)`,
-              `${(e1 + 1) + (e2 + 1)}개 (지수에 1을 더해 더하는 오산)`,
-              `${divisorCount + 2}개 (${p1}^${e1 + 1} × ${p2}^${e2})`
+              { text: `${e1 * e2}개`, reason: '각 소인수의 지수에 1을 더하지 않고 지수끼리만 곱한 오답입니다.' },
+              { text: `${(e1 + 1) + (e2 + 1)}개`, reason: '각 지수에 1을 더한 뒤 곱하지 않고 서로 더한 오답입니다.' },
+              { text: `${divisorCount + 2}개`, reason: '소인수분해의 지수를 잘못 구해 약수 개수가 2개 더 크게 나온 오답입니다.' },
+              { text: `${e1 + e2}개`, reason: '지수에 1을 더하지 않고 소인수의 지수끼리만 단순 합산한 오답입니다.' }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -1680,6 +1701,7 @@
               variablesInfo: { 수: num, 소인수분해: `${p1}^${e1} × ${p2}^${e2}`, 약수개수: divisorCount },
               options,
               answerIndex,
+              optionReasons,
               hint: `어떤 자연수가 a^m × b^n으로 소인수분해될 때, 약수의 총개수는 (m + 1) × (n + 1)개입니다.`,
               steps: [
                 `${num}을 소인수분해하면 ${p1}^${e1} × ${p2}^${e2} 입니다.`,
@@ -1754,13 +1776,17 @@
             const tBack = dist / vBack;
             const totalHours = tGo + tBack;
 
-            const correct = `${totalHours}시간 (${dist}km)`;
+            const avgSpeedDist = Number((((vGo + vBack) / 2) * totalHours / 2).toFixed(1));
+            const sumSpeedDist = Math.round((vGo + vBack) * totalHours);
+            const correct = `${dist} km`;
             const distractors = [
-              `${(dist * 2) / ((vGo + vBack) / 2)}시간 (단순 평균 속력 오산)`,
-              `${totalHours + 1}시간 (${dist}km)`,
-              `${dist / ((vGo + vBack) / 2)}시간 (${dist}km)`
+              { text: `${avgSpeedDist} km`, reason: '왕복 속력의 단순 산술평균((갈 때 + 올 때) ÷ 2)으로 편도 거리를 계산한 오답입니다.' },
+              { text: `${dist * 2} km`, reason: '편도 거리가 아니라 왕복 전체 거리를 답으로 구한 오답입니다.' },
+              { text: `${sumSpeedDist} km`, reason: '갈 때와 올 때의 속력을 더해 총 시간에 그대로 곱한 오답입니다.' },
+              { text: `${dist + 4} km`, reason: '분수 방정식의 통분·정리 과정에서 계산 착오가 생긴 오답입니다.' },
+              { text: `${Math.max(2, dist - 4)} km`, reason: '갈 때와 올 때의 시간 식을 세우는 과정에서 계산 착오가 생긴 오답입니다.' }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -1768,6 +1794,7 @@
               variablesInfo: { 갈때속력: `시속 ${vGo}km`, 올때속력: `시속 ${vBack}km`, 총시간: `${totalHours}시간` },
               options,
               answerIndex,
+              optionReasons,
               hint: `거리 x km에 대하여 (갈 때 걸린 시간) + (올 때 걸린 시간) = 총 시간으로 방정식을 세우세요. 시간 = 거리 / 속력 입니다.`,
               steps: [
                 `집에서 도서관까지의 편도 거리를 x km라 하면, 갈 때 걸린 시간은 x/${vGo}시간, 올 때 걸린 시간은 x/${vBack}시간입니다.`,
@@ -2328,11 +2355,11 @@
 
             const correct = `x < ${bound}`;
             const distractors = [
-              `x > ${bound} (부등호 방향 미반전 실수)`,
-              `x < ${-bound}`,
-              `x > ${-bound}`
+              { text: `x > ${bound}`, reason: `부등식의 양변을 음수(${a})로 나눌 때 부등호 방향을 반대로 바꾸지 않은 오답입니다.` },
+              { text: `x < ${-bound}`, reason: `양변을 음수(${a})로 나눌 때 우변의 부호를 잘못 계산한 오답입니다.` },
+              { text: `x > ${-bound}`, reason: `음수로 나눌 때 부등호 방향 반전과 부호 계산을 모두 놓친 오답입니다.` }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -2341,6 +2368,7 @@
               variablesInfo: { 일차항계수: a, 상수: b, 우변: c },
               options,
               answerIndex,
+              optionReasons,
               hint: `부등식의 양변을 '음수(${a})'로 나눌 때는 부등호의 방향이 반대로 바뀝니다!`,
               steps: [
                 `상수항 ${b}를 우변으로 이항하면 ${a}x > ${c} − ${b} = ${ansNum} 입니다.`,
@@ -3275,13 +3303,13 @@
             const cGirls = nCr(totalGirls, pickGirls);
             const totalWays = cBoys * cGirls;
 
-            const correct = `${totalWays}가지 (${cBoys} × ${cGirls})`;
+            const correct = `${totalWays}가지`;
             const distractors = [
-              `${cBoys + cGirls}가지 (합의 법칙 오용)`,
-              `${nCr(totalBoys + totalGirls, pickBoys + pickGirls)}가지 (성별 무구분 조합)`,
-              `${totalWays + cBoys}가지`
+              { text: `${cBoys + cGirls}가지`, reason: '동시에 선출하는 사건에 곱의 법칙 대신 합의 법칙(덧셈)을 적용한 오답입니다.' },
+              { text: `${nCr(totalBoys + totalGirls, pickBoys + pickGirls)}가지`, reason: '남학생과 여학생 인원 조건을 구분하지 않고 전체에서 한꺼번에 뽑은 오답입니다.' },
+              { text: `${totalWays + cBoys}가지`, reason: '조합 계산 또는 곱의 법칙 적용 과정에서 수치 착오가 생긴 오답입니다.' }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -3289,6 +3317,7 @@
               variablesInfo: { 남학생수: totalBoys, 여학생수: totalGirls },
               options,
               answerIndex,
+              optionReasons,
               hint: `남학생 ${pickBoys}명을 뽑는 조합 ₙC₂ 와 여학생 ${pickGirls}명을 뽑는 조합 ₘC₂ 를 각각 구한 뒤 곱의 법칙을 적용하세요.`,
               steps: [
                 `남학생 ${totalBoys}명 중 ${pickBoys}명을 뽑는 경우의 수: ₅C₂ = (${totalBoys}×${totalBoys - 1})/2 = ${cBoys}가지`,
@@ -3555,11 +3584,12 @@
             const den = a * a + b * b;
             const correct = `${a}/${den} − ${b}/${den}i`;
             const distractors = [
-              `${a}/${den} + ${b}/${den}i (부호 미변경)`,
-              `${a}/${a + b} − ${b}/${a + b}i`,
-              `${1 / a} − ${1 / b}i`
+              { text: `${a}/${den} + ${b}/${den}i`, reason: '분모의 켤레복소수를 곱할 때 허수부의 부호를 반대로 바꾸지 않은 오답입니다.' },
+              { text: `${a}/${a + b} − ${b}/${a + b}i`, reason: '분모 실수화 시 a² + b² 대신 a + b로 계산한 오답입니다.' },
+              { text: `${1 / a} − ${1 / b}i`, reason: '복소수 분수를 실수부와 허수부 각각의 역수로 잘못 분리한 오답입니다.' },
+              { text: `${a}/${den + 1} − ${b}/${den + 1}i`, reason: '분모의 켤레복소수 곱에서 제곱합 계산에 착오가 생긴 오답입니다.' }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -3567,6 +3597,7 @@
               variablesInfo: { 복소수분모: `${a} + ${b}i`, 분모제곱합: den },
               options,
               answerIndex,
+              optionReasons,
               hint: `분모의 켤레복소수인 (${a} − ${b}i)를 분모와 분자에 각각 곱하세요. (a+bi)(a−bi) = a² + b² 입니다.`,
               steps: [
                 `분모와 분자에 켤레복소수 (${a} − ${b}i)를 곱합니다.`,
@@ -4199,11 +4230,12 @@
 
             const correct = `${comma(finalPrice)}원 (실제 총 할인율 ${realRate}%)`;
             const distractors = [
-              `${comma(naivePrice)}원 (단순 합산 ${d1 + d2}% 할인 오산)`,
-              `${comma(afterFirst)}원 (1차 할인만 적용)`,
-              `${comma(finalPrice - 1000)}원 (실제 총 할인율 ${realRate + 2}%)`
+              { text: `${comma(naivePrice)}원 (실제 총 할인율 ${d1 + d2}%)`, reason: `연속 할인을 순차 곱셈하지 않고 ${d1}% + ${d2}% = ${d1 + d2}%로 단순 합산한 오답입니다.` },
+              { text: `${comma(afterFirst)}원 (실제 총 할인율 ${d1}%)`, reason: `1차 할인(${d1}%)만 적용하고 2차 추가 할인(${d2}%)을 누락한 오답입니다.` },
+              { text: `${comma(finalPrice - 1000)}원 (실제 총 할인율 ${realRate + 2}%)`, reason: '2차 할인 기준 금액과 최종 할인율을 잘못 계산한 오답입니다.' },
+              { text: `${comma(finalPrice + 1000)}원 (실제 총 할인율 ${Math.max(1, realRate - 2)}%)`, reason: '2차 할인율 계산 과정에서 최종 결제 금액을 실제보다 높게 계산한 오답입니다.' }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -4211,6 +4243,7 @@
               variablesInfo: { 정가: `${comma(basePrice)}원`, '1차할인': `${d1}%`, '2차추가할인': `${d2}%` },
               options,
               answerIndex,
+              optionReasons,
               hint: `${d1}% 할인과 ${d2}% 추가 할인은 단순 합산(${d1 + d2}%)이 아닙니다! 먼저 1차 할인을 적용한 뒤 다시 2차 할인을 곱하세요.`,
               steps: [
                 `1차로 ${d1}% 할인된 가격은 ${comma(basePrice)} × (1 − ${d1 / 100}) = ${comma(afterFirst)}원입니다.`,
@@ -4295,11 +4328,11 @@
 
             const correct = `복리 이자 총 ${comma(compoundInterest)}원 (단리보다 ${comma(diffVal)}원 더 많음)`;
             const distractors = [
-              `복리 이자 총 ${comma(simpleInterest)}원 (단리와 동일함)`,
-              `복리 이자 총 ${comma(Math.round(P * r))}원 (1년치 이자만 계산)`,
-              `복리 이자 총 ${comma(compoundInterest + diffVal)}원 (단리보다 ${comma(diffVal * 2)}원 더 많음)`
+              { text: `복리 이자 총 ${comma(simpleInterest)}원 (단리와 동일함)`, reason: '2년 차에 1년 차 이자에 붙는 복리 효과를 반영하지 않고 단리로 계산한 오답입니다.' },
+              { text: `복리 이자 총 ${comma(Math.round(P * r))}원 (단리보다 ${comma(simpleInterest - Math.round(P * r))}원 적음)`, reason: '2년 예치 조건을 놓치고 1년 차 이자만 계산한 오답입니다.' },
+              { text: `복리 이자 총 ${comma(compoundInterest + diffVal)}원 (단리보다 ${comma(diffVal * 2)}원 더 많음)`, reason: '복리와 단리의 이자 차이를 실제보다 2배 과대 계산한 오답입니다.' }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -4307,6 +4340,7 @@
               variablesInfo: { 원금: `${principalMan}만 원`, 연이율: `${rate}%`, 기간: '2년 (연 복리)' },
               options,
               answerIndex,
+              optionReasons,
               hint: `1년 차 이자는 원금의 ${rate}%이고, 2년 차에는 (원금 + 1년 차 이자)에 대해 ${rate}%의 이자가 붙습니다!`,
               steps: [
                 `1년 차에 발생하는 이자는 ${comma(P)} × ${r} = ${comma(P * r)}원입니다.`,
@@ -4495,13 +4529,14 @@
             const finalG = initialG + addWater;
             const c2 = Math.round((saltG / finalG) * 1000) / 10;
 
-            const correct = `${c2}% (${saltG}g 불변)`;
+            const correct = `${c2}%`;
             const distractors = [
-              `${Math.round(c1 * (initialG / addWater))}%`,
-              `${Math.round(c1 - 2)}%`,
-              `${c2 - 1}%`
+              { text: `${Math.round(c1 * (initialG / addWater))}%`, reason: '전체 소금물 무게가 아니라 추가한 물의 양으로만 나누어 농도를 잘못 계산한 오답입니다.' },
+              { text: `${Math.round(c1 - 2)}%`, reason: '추가된 물의 비율을 식에 반영하지 않고 기존 농도에서 임의로 수치를 뺀 오답입니다.' },
+              { text: `${Number((c2 - 1).toFixed(1))}%`, reason: '소금의 양을 전체 소금물 무게로 나누는 과정에서 계산 착오가 생긴 오답입니다.' },
+              { text: `${Number((c2 + 1.5).toFixed(1))}%`, reason: '추가한 물의 무게를 전체 소금물 양에 온전히 더하지 않은 오답입니다.' }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -4509,6 +4544,7 @@
               variablesInfo: { 원래소금물: `${initialG}g`, 원래농도: `${c1}%`, 추가한물: `${addWater}g` },
               options,
               answerIndex,
+              optionReasons,
               hint: `물을 더 넣어도 '소금의 절대적인 무게'는 변하지 않습니다. (원래 소금물 속 소금 양 = 농도 × 소금물무게 ÷ 100)`,
               steps: [
                 `원래 소금물 속에 녹아 있는 소금의 양: ${initialG} × (${c1}/100) = ${saltG}g 입니다.`,
@@ -4586,13 +4622,13 @@
             const liters = dist / eff;
             const totalCost = Math.round(liters * pricePerL);
 
-            const correct = `${comma(totalCost)}원 (${liters}L 소모)`;
+            const correct = `${comma(totalCost)}원`;
             const distractors = [
-              `${comma(Math.round(dist * pricePerL))}원 (연비 미적용)`,
-              `${comma(totalCost + 5000)}원`,
-              `${comma(Math.round((dist / (eff + 2)) * pricePerL))}원`
+              { text: `${comma(Math.round(dist * pricePerL))}원`, reason: '주행 거리를 연비(km/L)로 나누지 않고 리터당 가격을 바로 곱한 오답입니다.' },
+              { text: `${comma(totalCost + 5000)}원`, reason: '필요 연료량과 리터당 단가의 곱셈에서 수치 착오가 생긴 오답입니다.' },
+              { text: `${comma(Math.round((dist / (eff + 2)) * pricePerL))}원`, reason: '주어진 공인 연비보다 높은 연비를 적용해 유류비가 적게 계산된 오답입니다.' }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -4600,6 +4636,7 @@
               variablesInfo: { 주행거리: `${dist}km`, 공인연비: `${eff}km/L`, 휘발유단가: `${comma(pricePerL)}원` },
               options,
               answerIndex,
+              optionReasons,
               hint: `필요한 연료(L) = 주행거리 ÷ 연비 입니다. 연료량에 리터당 유가를 곱하세요.`,
               steps: [
                 `소모되는 휘발유의 총량: ${dist}km ÷ ${eff}km/L = ${liters}L 입니다.`,
@@ -4769,11 +4806,11 @@
 
             const correct = `${diffPP}%p 상승 (상대 증가율 약 ${relativeIncrease}%)`;
             const distractors = [
-              `${diffPP}% 상승 (상대 증가율과 % 혼동)`,
-              `${relativeIncrease}%p 상승 (수치 차이 오산)`,
-              `${diffPP}%p 상승 (상대 증가율 ${diffPP}%)`
+              { text: `${diffPP}% 상승 (상대 증가율 약 ${relativeIncrease}%)`, reason: '백분율 수치 간의 단순 차이를 퍼센트포인트(%p)가 아닌 퍼센트(%)로 잘못 표기한 오답입니다.' },
+              { text: `${relativeIncrease}%p 상승 (상대 증가율 약 ${diffPP}%)`, reason: '수치 차이(%p)와 기존 금리 대비 상대 증가율(%)을 서로 뒤바꾼 오답입니다.' },
+              { text: `${diffPP}%p 상승 (상대 증가율 ${diffPP}%)`, reason: '상대 증가율을 기존 금리로 나누지 않고 단순 수치 차이 그대로 적은 오답입니다.' }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -4781,6 +4818,7 @@
               variablesInfo: { 이전금리: `${pOld}%`, 인상후금리: `${pNew}%`, 수치차이: `${diffPP}%p` },
               options,
               answerIndex,
+              optionReasons,
               hint: `퍼센트(%)로 표시된 두 수치의 산술적 차이는 반드시 '퍼센트포인트(%p)'를 단위로 써야 합니다.`,
               steps: [
                 `백분율(%) 수치 간의 단순 뺄셈 차이는 %가 아니라 퍼센트포인트(%p)를 단위로 씁니다.`,
@@ -4868,13 +4906,13 @@
             const totalWon = Math.round(appliedRate * targetUSD);
             const savedWon = Math.round(rawSpread * (preferentialPct / 100) * targetUSD);
 
-            const correct = `${comma(totalWon)}원 (${comma(savedWon)}원 절약)`;
+            const correct = `${comma(totalWon)}원`;
             const distractors = [
-              `${comma(Math.round((baseRate + rawSpread) * targetUSD))}원 (우대 미적용)`,
-              `${comma(Math.round(baseRate * targetUSD))}원 (스프레드 0원 오산)`,
-              `${comma(totalWon + 5000)}원`
+              { text: `${comma(Math.round((baseRate + rawSpread) * targetUSD))}원`, reason: `환율 우대율(${preferentialPct}%)을 적용하지 않고 기본 스프레드 전액을 부담한 오답입니다.` },
+              { text: `${comma(Math.round(baseRate * targetUSD))}원`, reason: `우대율을 100%로 착각해 잔여 수수료(${discountedSpread}원/달러)를 반영하지 않은 오답입니다.` },
+              { text: `${comma(totalWon + 5000)}원`, reason: '적용 환율에 목표 달러 금액을 곱하는 과정에서 계산 착오가 생긴 오답입니다.' }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -4882,6 +4920,7 @@
               variablesInfo: { 매매기준율: `${comma(baseRate)}원`, 기본스프레드: `${rawSpread}원`, 우대율: `${preferentialPct}%` },
               options,
               answerIndex,
+              optionReasons,
               hint: `우대율 ${preferentialPct}%는 수수료(${rawSpread}원) 중 ${preferentialPct}%를 깎아준다는 의미입니다. 실부담 수수료 = ${rawSpread} × (1 − ${preferentialPct}/100)원 입니다.`,
               steps: [
                 `환전 우대율 ${preferentialPct}% 적용 후 실부담 스프레드는 ${rawSpread} × (1 − 0.${preferentialPct}) = ${discountedSpread}원입니다.`,
@@ -4970,11 +5009,11 @@
             const naiveSec = fileSizeMB / mbps;
             const naiveTimeStr = naiveSec >= 60 ? `${Math.floor(naiveSec / 60)}분 ${naiveSec % 60}초` : `${naiveSec}초`;
             const distractors = [
-              `${naiveTimeStr} (실제 속도를 ${mbps} MB/s로 오산)`,
-              `${timeSec * 2}초 (실제 속도: ${speedMBps / 2} MB/s)`,
-              `${timeStr} (실제 속도: ${mbps} MB/s)`
+              { text: `${naiveTimeStr} (실제 속도: ${mbps} MB/s)`, reason: '1 Byte = 8 bits 환산을 하지 않고 Mbps 수치를 그대로 MB/s로 계산한 오답입니다.' },
+              { text: `${timeSec * 2}초 (실제 속도: ${speedMBps / 2} MB/s)`, reason: '통신 속도를 8이 아닌 16으로 나누어 실제 속도를 절반으로 계산한 오답입니다.' },
+              { text: `${timeStr} (실제 속도: ${mbps} MB/s)`, reason: '소요 시간은 맞지만 실제 다운로드 속도의 Mbps와 MB/s 단위를 혼동한 오답입니다.' }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -4982,6 +5021,7 @@
               variablesInfo: { 통신속도: `${mbps} Mbps`, 파일용량: `${fileSizeGB} GB (${fileSizeMB} MB)` },
               options,
               answerIndex,
+              optionReasons,
               hint: `1 Byte = 8 bits 입니다! ${mbps} Mbps(메가비트)를 8로 나누어 초당 몇 MB(메가바이트)가 다운로드되는지 먼저 구하세요.`,
               steps: [
                 `1 바이트(Byte) = 8 비트(bit)이므로 ${mbps} Mbps = ${mbps} ÷ 8 = ${speedMBps} MB/s 입니다.`,
@@ -5063,12 +5103,13 @@
             const correct = `공급가액: ${comma(basePrice)}원, 부가가치세: ${comma(vat)}원`;
             const naiveVat = total * 0.1;
             const naiveBase = total - naiveVat;
+            const altDelta = vat === 10000 ? 2000 : 1000;
             const distractors = [
-              `공급가액: ${comma(naiveBase)}원, 부가가치세: ${comma(naiveVat)}원 (총액의 10%로 오인)`,
-              `공급가액: ${comma(basePrice - 1000)}원, 부가가치세: ${comma(vat + 1000)}원`,
-              `공급가액: ${comma(total)}원, 부가가치세: 0원`
+              { text: `공급가액: ${comma(naiveBase)}원, 부가가치세: ${comma(naiveVat)}원`, reason: '부가세 포함 결제 총액을 1.1로 나누지 않고 총액의 10%를 부가가치세로 계산한 오답입니다.' },
+              { text: `공급가액: ${comma(basePrice - altDelta)}원, 부가가치세: ${comma(vat + altDelta)}원`, reason: '공급가액의 10%가 부가가치세가 되는 비율 관계를 만족하지 않는 오답입니다.' },
+              { text: `공급가액: ${comma(total)}원, 부가가치세: 0원`, reason: '결제 총액에 부가가치세 10%가 이미 포함되어 있다는 조건을 놓친 오답입니다.' }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -5076,6 +5117,7 @@
               variablesInfo: { 결제총액: `${comma(total)}원`, 부가세율: '10%' },
               options,
               answerIndex,
+              optionReasons,
               hint: `총 결제액은 (공급가액) × 1.1 입니다. ${comma(total)}원의 10%를 빼는 것이 아니라 1.1로 나누어야 합니다!`,
               steps: [
                 `(총 결제 금액) = (공급가액) + (공급가액의 10%) = (공급가액) × 1.1 입니다.`,
@@ -5125,13 +5167,13 @@
               const effectiveW = chargerW * efficiency; // 24 or 36
               const hours = capacityWh / effectiveW; // 2
               const min = Math.round(hours * 60); // 120
-              const correct = `약 ${min}분 (${hours}시간)`;
+              const correct = `약 ${min}분`;
               const distractors = [
-                `약 ${Math.round((capacityWh / chargerW) * 60)}분 (손실 미고려)`,
-                `약 ${min + 30}분`,
-                `약 ${Math.round(min / 2)}분`
+                { text: `약 ${Math.round((capacityWh / chargerW) * 60)}분`, reason: '충전 효율 80%(전력 손실 20%)를 반영하지 않고 충전기 정격 출력 그대로 나눈 오답입니다.' },
+                { text: `약 ${min + 30}분`, reason: '유효 충전 전력 또는 시간-분 단위 환산에서 수치 착오가 생긴 오답입니다.' },
+                { text: `약 ${Math.round(min / 2)}분`, reason: '완충 소요 시간을 실제의 절반으로 잘못 계산한 오답입니다.' }
               ];
-              const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+              const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★★★ 심화·기출 (상)',
                 sourceRef: '실용수학 / 전력과 에너지 수리 킬러 (배터리 Wh 용량과 충전 손실 효율을 고려한 완충 소요 시간)',
@@ -5139,6 +5181,7 @@
                 variablesInfo: { 배터리용량: `${capacityWh} Wh`, 충전기규격: `${chargerW}W`, 충전효율: '80%', 소요시간: `${min}분` },
                 options,
                 answerIndex,
+                optionReasons,
                 hint: `충전기 전력 중 80%만 실제로 배터리에 충전됩니다. 유효 충전 전력(W)을 먼저 구한 뒤 용량(Wh)을 나누세요.`,
                 steps: [
                   `충전기 전력 ${chargerW}W 중 80%만 배터리에 유효하게 충전되므로, 실제 유효 충전 전력은 ${chargerW} × 0.8 = ${effectiveW}W 입니다.`,
@@ -5249,11 +5292,11 @@
 
             const correct = `BMI 약 ${actualBmi} (${status})`;
             const distractors = [
-              `BMI 약 ${actualBmi} (${actualBmi >= 25 ? '정상 체중' : '비만'})`,
-              `BMI 약 ${(weight / hm).toFixed(1)} (키를 제곱하지 않은 오산)`,
-              `BMI 약 ${(actualBmi + 3).toFixed(1)} (과체중)`
+              { text: `BMI 약 ${actualBmi} (${actualBmi >= 25 ? '정상 체중' : '비만'})`, reason: 'BMI 수치는 맞았지만 대한비만학회 판정 기준(18.5~22.9 정상, 23~24.9 과체중, 25 이상 비만)을 잘못 적용한 오답입니다.' },
+              { text: `BMI 약 ${(weight / hm).toFixed(1)} (비만)`, reason: 'BMI 공식에서 키(m)를 제곱하지 않고 그대로 나눈 오답입니다.' },
+              { text: `BMI 약 ${(actualBmi + 3).toFixed(1)} (과체중)`, reason: '체중을 키의 제곱으로 나누는 과정에서 계산 착오가 생긴 오답입니다.' }
             ];
-            const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+            const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
@@ -5261,6 +5304,7 @@
               variablesInfo: { 키: `${hCm}cm (${hm}m)`, 체중: `${weight}kg`, BMI: actualBmi },
               options,
               answerIndex,
+              optionReasons,
               hint: `키 ${hCm} cm를 m 단위로 바꾸면 ${hm} m입니다. BMI = ${weight} ÷ (${hm} × ${hm})을 계산하세요.`,
               steps: [
                 `신장을 m 단위로 환산하면 ${hCm} cm = ${hm} m 입니다.`,
@@ -5310,11 +5354,11 @@
               const realAfter = 0.73;
               const correct = `세후 명목 연 ${afterTaxNominal}%, 세후 실질 연 ${realAfter}%`;
               const distractors = [
-                `세후 명목 연 5.0%, 세후 실질 연 1.5% (세금 미반영)`,
-                `세후 명목 연 ${afterTaxNominal}%, 세후 실질 연 ${afterTaxNominal}% (물가 미반영)`,
-                `세후 명목 연 ${afterTaxNominal}%, 세후 실질 연 -${realAfter}%`
+                { text: `세후 명목 연 5.0%, 세후 실질 연 1.5%`, reason: '이자소득세 15.4% 원천징수를 반영하지 않고 세전 금리로 계산한 오답입니다.' },
+                { text: `세후 명목 연 ${afterTaxNominal}%, 세후 실질 연 ${afterTaxNominal}%`, reason: '세후 명목 수익률에서 물가상승률(3.5%)을 차감하지 않은 오답입니다.' },
+                { text: `세후 명목 연 ${afterTaxNominal}%, 세후 실질 연 -${realAfter}%`, reason: '세후 명목 수익률과 물가상승률의 뺄셈 순서를 반대로 계산한 오답입니다.' }
               ];
-              const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+              const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★★★ 심화·기출 (상)',
                 sourceRef: '경제수학 3단원 / 금융 자산관리 수리 킬러 (이자소득세 15.4% 원천징수와 세후 실질 수익률)',
@@ -5322,6 +5366,7 @@
                 variablesInfo: { 명목금리: `${nominal}%`, 이자과세: '15.4%', 세후명목: `${afterTaxNominal}%`, 세후실질: `${realAfter}%` },
                 options,
                 answerIndex,
+                optionReasons,
                 hint: `세후 명목 이자율 = ${nominal}% × (1 − 0.154)를 먼저 구한 뒤 물가상승률을 차감하세요.`,
                 steps: [
                   `이자소득세 15.4%가 차감되므로 세후 명목 수익률은 ${nominal}% × (1 − 0.154) = ${afterTaxNominal}% 입니다.`,
@@ -5411,11 +5456,11 @@
               const diffAmount = discAmount - interest;
               const correct = `일시불 할인 (${comma(discAmount)}원 절약으로 할부 예치이자 ${comma(interest)}원보다 ${comma(diffAmount)}원 더 유리)`;
               const distractors = [
-                `무이자 할부 (예치이자 ${comma(interest)}원이 일시불 할인보다 유리)`,
-                `일시불 할인 (${comma(discAmount)}원 절약이지만 이자 수익 미고려로 손해)`,
-                `두 결제 방식의 경제적 실익이 동일함`
+                { text: `무이자 할부 (예치이자 ${comma(interest)}원이 일시불 할인보다 유리)`, reason: `할부 예치이자(${comma(interest)}원)가 일시불 할인액(${comma(discAmount)}원)보다 크다고 잘못 비교한 오답입니다.` },
+                { text: `무이자 할부 (이자 수익이 일시불 할인보다 ${comma(diffAmount)}원 더 유리)`, reason: `일시불 할인액(${comma(discAmount)}원)과 할부 예치이자(${comma(interest)}원)의 유불리를 반대로 판단한 오답입니다.` },
+                { text: `두 결제 방식의 경제적 실익이 동일함`, reason: `일시불 할인액(${comma(discAmount)}원)과 예치이자(${comma(interest)}원)의 차액 ${comma(diffAmount)}원을 놓친 오답입니다.` }
               ];
-              const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+              const { options, answerIndex, optionReasons } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★★★ 심화·기출 (상)',
                 sourceRef: '실용수학 / 금융 소비 재테크 킬러 (장기 무이자 할부와 파킹통장 기회비용 정밀 비교)',
@@ -5423,6 +5468,7 @@
                 variablesInfo: { 상품가격: `${comma(price)}원`, 일시불할인: `${comma(discAmount)}원`, 할부통장이자: `${comma(interest)}원` },
                 options,
                 answerIndex,
+                optionReasons,
                 hint: `일시불 즉시 할인 금액과 할부 기간 동안 파킹통장에서 얻는 총 이자를 직접 비교하세요.`,
                 steps: [
                   `일시불 결제 시 즉시 아낄 수 있는 금액은 ${comma(price)} × ${discRate}% = ${comma(discAmount)}원입니다.`,
@@ -5550,6 +5596,9 @@
       question: generated.question,
       variablesInfo: generated.variablesInfo || {},
       options: generated.options,
+      optionReasons: Array.isArray(generated.optionReasons)
+        ? generated.optionReasons
+        : new Array((generated.options || []).length).fill(''),
       answerIndex: generated.answerIndex,
       hint: generated.hint,
       steps: generated.steps

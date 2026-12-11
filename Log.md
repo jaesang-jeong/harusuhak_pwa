@@ -54,3 +54,19 @@
 - 일회성 node -e 목 DOM/localStorage 검증 → 난이도별 독립 기록·레거시 하위 호환·연속 학습(3일) 계산·부등호 및 XSS payload 이스케이프·오답노트 재도전 난이도 복원 통과
 3. 미해결 / 제안:
 - 실제 브라우저에서 `index.html` 로드 후 난이도 전환 및 오답노트 UI 수동 확인 권장
+
+
+## 2026-12-12 08:20 — 오답 보기 스포일러 문구 제거 및 제출 후 오개념 진단(optionReasons) 분리
+
+[DONE]
+1. 수정 파일:
+- problem-bank.js : `buildChoiceSet`, `generateProblem`, 19개 템플릿(`BAS-08`, `BAS-13`, `MID-02`, `MID-03`, `MID-09`, `HIG-05`, `HIG-08`, `LIF-01`, `LIF-02`, `LIF-04`, `LIF-05`, `LIF-07`, `LIF-08`, `LIF-09`, `LIF-10`, `LIF-11`, `LIF-12`, `LIF-13`, `LIF-14`) : 보기 내 오개념 스포일러 및 정답 단독 괄호 제거, `optionReasons` 배열 분리 반환
+- app.js : `showSolutionFeedback`, `handleCheckAnswer`, `renderHistoryView` : 제출 후 오답 선택 오개념 진단 박스(`.misconception-box`), 접이식 함정 보기 실수 안내(`.trap-details`), 오답노트 `selectedReason` 저장·표시(`escapeHtml` 적용)
+- styles.css : `.misconception-box`, `.trap-details`, `.trap-list`, `.trap-letter`, `.history-reason` : 오개념 진단 및 오답노트 스타일 추가
+2. 검증:
+- `node --check problem-bank.js && node --check app.js` → exit code 0
+- `npm test` (`node test-bank.js`) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 `node -e` 문제은행 검증 → 56유형×[하/중/상]×30회 변형 스포일러 노출 0건, 정답 단독 괄호 0건, 수정 19개 대상×200회 변형 중복 보기 0건 및 `optionReasons` 구비 100% 확인
+- 일회성 `node -e` 목 DOM/localStorage 검증 → `showSolutionFeedback`(오답/정답 분기 및 XSS 이스케이프), `practiceLog.selectedReason` 저장, `renderHistoryView`(레거시 하위 호환 및 XSS 이스케이프) 통과
+3. 미해결 / 제안:
+- 실제 브라우저에서 `index.html` 로드 후 오답 선택·해설 카드·오답노트 화면 수동 확인 권장

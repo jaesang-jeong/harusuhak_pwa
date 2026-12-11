@@ -387,6 +387,18 @@
 
     const isCorrect = chosenIdx === problem.answerIndex;
     const correctLetter = String.fromCharCode(65 + problem.answerIndex);
+    const chosenLetter = String.fromCharCode(65 + chosenIdx);
+    const reasons = Array.isArray(problem.optionReasons) ? problem.optionReasons : [];
+    const chosenReason = (!isCorrect && reasons[chosenIdx]) ? String(reasons[chosenIdx]) : '';
+    const misconceptionHtml = chosenReason
+      ? `<div class="misconception-box"><strong>🔍 내가 고른 ${escapeHtml(chosenLetter)}번 보기 오개념 진단</strong><p>${escapeHtml(chosenReason)}</p></div>`
+      : '';
+    const otherTraps = reasons
+      .map((reason, idx) => ({ reason: String(reason || ''), idx }))
+      .filter(item => item.reason && item.idx !== problem.answerIndex && !(!isCorrect && item.idx === chosenIdx));
+    const trapDetailsHtml = otherTraps.length > 0
+      ? `<details class="trap-details"><summary>함정 보기별 자주 하는 실수 보기 (${otherTraps.length}건)</summary><ul class="trap-list">${otherTraps.map(item => `<li><span class="trap-letter">${escapeHtml(String.fromCharCode(65 + item.idx))}</span><span>${escapeHtml(item.reason)}</span></li>`).join('')}</ul></details>`
+      : '';
     const stepsHtml = problem.steps
       .map((s, idx) => `<div class="step-item"><span class="step-num">STEP ${idx + 1}</span>${escapeHtml(s)}</div>`)
       .join('');
@@ -397,7 +409,9 @@
       <div class="feedback-header ${isCorrect ? 'is-correct' : 'is-wrong'}">
         <span>${isCorrect ? '🎉 정답이야! 정확하게 풀었어.' : `🌱 아쉽지만 오답이야. 정답은 ${escapeHtml(correctLetter)}번이야!`}</span>
       </div>
+      ${misconceptionHtml}
       <div class="solution-steps">${stepsHtml}</div>
+      ${trapDetailsHtml}
       <div class="std-summary-box">
         <strong>📌 한국 교육과정 성취기준 ${escapeHtml(problem.standardCode)}</strong><br>
         ${escapeHtml(problem.standardName)}<br>
@@ -458,6 +472,9 @@
       question: currentProblem.question,
       selectedText: currentProblem.options[selectedOption],
       correctText: currentProblem.options[currentProblem.answerIndex],
+      selectedReason: (!isCorrect && Array.isArray(currentProblem.optionReasons) && currentProblem.optionReasons[selectedOption])
+        ? currentProblem.optionReasons[selectedOption]
+        : '',
       isCorrect
     });
     if (practiceLog.length > 100) practiceLog = practiceLog.slice(0, 100);
@@ -638,6 +655,7 @@
             내 선택: <strong>${escapeHtml(item.selectedText)}</strong>
             ${!item.isCorrect ? ` | 정답: <strong style="color:var(--correct-ink)">${escapeHtml(item.correctText)}</strong>` : ''}
           </div>
+          ${!item.isCorrect && item.selectedReason ? `<div class="history-reason">🔍 실수 원인: ${escapeHtml(item.selectedReason)}</div>` : ''}
           <button type="button" class="small-action-btn" data-retry-level="${escapeHtml(item.level || '')}" data-retry-id="${escapeHtml(item.templateId || '')}" data-retry-diff="${escapeHtml(item.difficultyLevel || '')}">
             🔄 숫자 바꿔 유사 문제로 다시 도전
           </button>
