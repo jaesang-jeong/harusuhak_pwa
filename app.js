@@ -18,8 +18,11 @@
   if (!HaruProblemBank.CURRICULUM_PACKS[level]) level = 'middle';
 
   let progress = safeParseJSON(localStorage.getItem('hs_progress'), {});
+  if (!progress || typeof progress !== 'object' || Array.isArray(progress)) progress = {};
   let history = safeParseJSON(localStorage.getItem('hs_history'), {});
+  if (!history || typeof history !== 'object' || Array.isArray(history)) history = {};
   let practiceLog = safeParseJSON(localStorage.getItem('hs_practice_log'), []);
+  if (!Array.isArray(practiceLog)) practiceLog = [];
   let variationSolvedCount = Number(localStorage.getItem('hs_variation_count') || 0);
 
   // 현재 화면 제어 상태
@@ -31,7 +34,7 @@
   // 개발/테스트용 날짜 시뮬레이션 오프셋 (기본 0 = 실제 오늘)
   let simDateObj = null; // null이면 실제 오늘 날짜 사용
   let currentVariant = 0; // 0이면 오늘의 공식 문제, 1 이상이면 숫자 변형 연습 문제
-  let currentDifficulty = localStorage.getItem('hs_difficulty') || '중'; // '하' | '중' | '상'
+  let currentDifficulty = normalizeDifficulty(localStorage.getItem('hs_difficulty')); // '하' | '중' | '상'
   let customTemplateId = null; // 교육과정 문제은행에서 특정 유형을 직접 선택한 경우
 
   let currentProblem = null;
@@ -50,6 +53,72 @@
     } catch (_) {
       return fallback;
     }
+  }
+
+  function normalizeDifficulty(diff) {
+    if (diff === '하' || diff === 'easy' || diff === 'low') return '하';
+    if (diff === '상' || diff === 'hard' || diff === 'high') return '상';
+    return '중';
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function getOfficialHistoryKey(targetLevel, dateKey, diffLevel) {
+    return `${targetLevel}_${dateKey}_${normalizeDifficulty(diffLevel)}`;
+  }
+
+  function getSavedOfficialRecord(targetLevel, dateKey, diffLevel, problem) {
+    const normDiff = normalizeDifficulty(diffLevel);
+    const scopedKey = getOfficialHistoryKey(targetLevel, dateKey, normDiff);
+    if (Object.prototype.hasOwnProperty.call(history, scopedKey) && history[scopedKey] != null) {
+      return history[scopedKey];
+    }
+
+    // 하위 호환: 기존 난이도 미구분 키(`${level}_${dateKey}`)는 난이도가 일치할 때만 복원 (미기록 레거시는 '중')
+    const legacyKey = `${targetLevel}_${dateKey}`;
+    if (!Object.prototype.hasOwnProperty.call(history, legacyKey) || history[legacyKey] == null) {
+      return null;
+    }
+    const legacyRecord = history[legacyKey];
+    const legacyDiff = (typeof legacyRecord === 'object' && legacyRecord.difficultyLevel)
+      ? normalizeDifficulty(legacyRecord.difficultyLevel)
+      : '중';
+    if (legacyDiff !== normDiff) return null;
+
+    if (problem && typeof legacyRecord === 'object') {
+      if (legacyRecord.templateId && legacyRecord.templateId !== problem.templateId) {
+        return null;
+      }
+      if (typeof legacyRecord.answerIndex === 'number' && legacyRecord.answerIndex !== problem.answerIndex) {
+        return null;
+      }
+    }
+    return legacyRecord;
+  }
+
+  function extractHistoryDateKey(key, record) {
+    if (record && typeof record === 'object' && typeof record.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(record.dateKey)) {
+      return record.dateKey;
+    }
+    const match = String(key).match(/_(\d{4}-\d{2}-\d{2})(?:_(?:하|중|상))?$/);
+    return match ? match[1] : null;
+  }
+
+  function getSolvedDateSet() {
+    const solvedDates = new Set();
+    for (const [key, record] of Object.entries(history)) {
+      if (record === null || record === undefined) continue;
+      const dateKey = extractHistoryDateKey(key, record);
+      if (dateKey) solvedDates.add(dateKey);
+    }
+    return solvedDates;
   }
 
   // ---------------------------------------------------------------------------
@@ -89,20 +158,20 @@
   // 연속 학습 일수 계산 (현재 활성 날짜 기준 역산)
   function calcStreak() {
     let count = 0;
+    const solvedDates = getSolvedDateSet();
     const d = getActiveDate();
     d.setHours(0, 0, 0, 0);
 
     for (let i = 0; i < 365; i++) {
       const k = formatDateKey(d);
-      const solvedAnyLevelOnDate = Object.keys(history).some(key => key.endsWith('_' + k));
-      if (solvedAnyLevelOnDate) {
+      if (solvedDates.has(k)) {
         count++;
       } else if (i === 0) {
         // 오늘 아직 안 풀었더라도 어제까지 연속 기록이 있는지 확인
         const yesterday = new Date(d.getTime());
         yesterday.setDate(yesterday.getDate() - 1);
         const yKey = formatDateKey(yesterday);
-        if (!Object.keys(history).some(key => key.endsWith('_' + yKey))) {
+        if (!solvedDates.has(yKey)) {
           break;
         }
       } else {
@@ -244,10 +313,15 @@
     $('hint-box').textContent = `💡 힌트: ${currentProblem.hint}`;
 
     // 오늘의 공식 문제인지 확인하여 기존 풀이 기록 복원
-    const historyKey = `${level}_${dKey}`;
-    const savedRecord = (currentVariant === 0 && !customTemplateId) ? history[historyKey] : null;
+    const activeDiff = normalizeDifficulty(currentProblem.difficultyLevel || currentDifficulty);
+    const savedRecord = (currentVariant === 0 && !customTemplateId)
+      ? getSavedOfficialRecord(level, dKey, activeDiff, currentProblem)
+      : null;
     selectedOption = null;
-    isAnswered = savedRecord !== undefined && savedRecord !== null;
+    const savedChoice = savedRecord !== null && savedRecord !== undefined
+      ? (typeof savedRecord === 'object' ? Number(savedRecord.choice) : Number(savedRecord))
+      : NaN;
+    isAnswered = Number.isInteger(savedChoice) && savedChoice >= 0 && savedChoice < currentProblem.options.length;
 
     // 4지선다 보기 생성
     const optionsEl = $('options');
@@ -279,7 +353,6 @@
     feedbackEl.innerHTML = '';
 
     if (isAnswered) {
-      const savedChoice = typeof savedRecord === 'object' ? savedRecord.choice : Number(savedRecord);
       showSolutionFeedback(currentProblem, savedChoice);
       $('check-btn').disabled = true;
       $('check-btn').textContent = '오늘 공식 학습 완료 ✓';
@@ -320,19 +393,19 @@
     const isCorrect = chosenIdx === problem.answerIndex;
     const correctLetter = String.fromCharCode(65 + problem.answerIndex);
     const stepsHtml = problem.steps
-      .map((s, idx) => `<div class="step-item"><span class="step-num">STEP ${idx + 1}</span>${s}</div>`)
+      .map((s, idx) => `<div class="step-item"><span class="step-num">STEP ${idx + 1}</span>${escapeHtml(s)}</div>`)
       .join('');
 
     const feedbackEl = $('feedback');
     feedbackEl.className = 'feedback show';
     feedbackEl.innerHTML = `
       <div class="feedback-header ${isCorrect ? 'is-correct' : 'is-wrong'}">
-        <span>${isCorrect ? '🎉 정답이야! 정확하게 풀었어.' : `🌱 아쉽지만 오답이야. 정답은 ${correctLetter}번이야!`}</span>
+        <span>${isCorrect ? '🎉 정답이야! 정확하게 풀었어.' : `🌱 아쉽지만 오답이야. 정답은 ${escapeHtml(correctLetter)}번이야!`}</span>
       </div>
       <div class="solution-steps">${stepsHtml}</div>
       <div class="std-summary-box">
-        <strong>📌 한국 교육과정 성취기준 ${problem.standardCode}</strong><br>
-        ${problem.standardName}<br>
+        <strong>📌 한국 교육과정 성취기준 ${escapeHtml(problem.standardCode)}</strong><br>
+        ${escapeHtml(problem.standardName)}<br>
         <span style="color:#555b51">💡 같은 유형을 숫자를 바꿔 한 번 더 풀어보면 개념이 완벽히 내 것이 돼!</span>
       </div>
     `;
@@ -350,12 +423,14 @@
 
     // 1) 오늘의 공식 문제(variant === 0, customTemplateId === null)인 경우 일일 학습 완료 기록
     if (currentVariant === 0 && !customTemplateId) {
-      const historyKey = `${level}_${dKey}`;
+      const activeDiff = normalizeDifficulty(currentProblem.difficultyLevel || currentDifficulty);
+      const historyKey = getOfficialHistoryKey(level, dKey, activeDiff);
       history[historyKey] = {
         choice: selectedOption,
         answerIndex: currentProblem.answerIndex,
         isCorrect,
         templateId: currentProblem.templateId,
+        difficultyLevel: activeDiff,
         dateKey: dKey
       };
       localStorage.setItem('hs_history', JSON.stringify(history));
@@ -479,20 +554,20 @@
       .map(t => `
         <div class="bank-card">
           <div class="bank-card-top">
-            <span class="std-badge">${t.standardCode}</span>
-            <span class="unit-badge">${t.levelName} · ${t.unit}</span>
-            <span class="diff-badge">${t.difficulty}</span>
+            <span class="std-badge">${escapeHtml(t.standardCode)}</span>
+            <span class="unit-badge">${escapeHtml(t.levelName)} · ${escapeHtml(t.unit)}</span>
+            <span class="diff-badge">${escapeHtml(t.difficulty)}</span>
           </div>
-          <h4>${t.standardName}</h4>
+          <h4>${escapeHtml(t.standardName)}</h4>
           <p>
-            <strong>핵심 공식:</strong> <code>${t.formula}</code><br>
-            <strong>참고 자료:</strong> ${t.sourceRef}
+            <strong>핵심 공식:</strong> <code>${escapeHtml(t.formula)}</code><br>
+            <strong>참고 자료:</strong> ${escapeHtml(t.sourceRef)}
           </p>
           <div class="bank-card-actions">
-            <button type="button" class="small-action-btn primary-lite" data-action="solve-template" data-level="${t.level}" data-id="${t.id}" data-day="${t.dayIndex}">
+            <button type="button" class="small-action-btn primary-lite" data-action="solve-template" data-level="${escapeHtml(t.level)}" data-id="${escapeHtml(t.id)}" data-day="${escapeHtml(t.dayIndex)}">
               ✏️ 이 유형 문제 풀기
             </button>
-            <button type="button" class="small-action-btn" data-action="mutate-template" data-level="${t.level}" data-id="${t.id}" data-day="${t.dayIndex}">
+            <button type="button" class="small-action-btn" data-action="mutate-template" data-level="${escapeHtml(t.level)}" data-id="${escapeHtml(t.id)}" data-day="${escapeHtml(t.dayIndex)}">
               🎲 새 변수로 변형 출제
             </button>
           </div>
@@ -522,7 +597,7 @@
   // 6. 탭 3: 학습 기록 & 오답노트 렌더링
   // ---------------------------------------------------------------------------
   function renderHistoryView() {
-    const totalDaily = Object.keys(history).length;
+    const totalDaily = Object.values(history).filter(v => v !== null && v !== undefined).length;
     const totalLogged = practiceLog.length;
     const correctLogged = practiceLog.filter(item => item.isCorrect).length;
     const accuracy = totalLogged > 0 ? Math.round((correctLogged / totalLogged) * 100) : 0;
@@ -553,30 +628,40 @@
     }
 
     listEl.innerHTML = filtered
-      .map(item => `
+      .map(item => {
+        const diffTag = item.difficultyLevel ? ` [${escapeHtml(normalizeDifficulty(item.difficultyLevel))}]` : '';
+        return `
         <div class="history-item">
           <div class="history-item-head">
-            <span>${item.dateKey} · <strong>${item.standardCode}</strong> ${item.unit}</span>
+            <span>${escapeHtml(item.dateKey)} · <strong>${escapeHtml(item.standardCode)}</strong> ${escapeHtml(item.unit)}${diffTag}</span>
             <span class="status-pill ${item.isCorrect ? 'ok' : 'no'}">
               ${item.isCorrect ? '정답 ✓' : '오답 ✗'}
             </span>
           </div>
-          <div class="history-q">${item.question}</div>
+          <div class="history-q">${escapeHtml(item.question)}</div>
           <div style="font-size:12px;color:var(--muted);margin-bottom:10px">
-            내 선택: <strong>${item.selectedText}</strong>
-            ${!item.isCorrect ? ` | 정답: <strong style="color:var(--correct-ink)">${item.correctText}</strong>` : ''}
+            내 선택: <strong>${escapeHtml(item.selectedText)}</strong>
+            ${!item.isCorrect ? ` | 정답: <strong style="color:var(--correct-ink)">${escapeHtml(item.correctText)}</strong>` : ''}
           </div>
-          <button type="button" class="small-action-btn" data-retry-level="${item.level}" data-retry-id="${item.templateId}">
+          <button type="button" class="small-action-btn" data-retry-level="${escapeHtml(item.level || '')}" data-retry-id="${escapeHtml(item.templateId || '')}" data-retry-diff="${escapeHtml(item.difficultyLevel || '')}">
             🔄 숫자 바꿔 유사 문제로 다시 도전
           </button>
         </div>
-      `)
+      `;
+      })
       .join('');
 
     listEl.querySelectorAll('button[data-retry-id]').forEach(btn => {
       btn.onclick = () => {
-        level = btn.dataset.retryLevel || level;
-        localStorage.setItem('hs_level', level);
+        const retryLevel = btn.dataset.retryLevel;
+        if (retryLevel && HaruProblemBank.CURRICULUM_PACKS[retryLevel]) {
+          level = retryLevel;
+          localStorage.setItem('hs_level', level);
+        }
+        if (btn.dataset.retryDiff) {
+          currentDifficulty = normalizeDifficulty(btn.dataset.retryDiff);
+          localStorage.setItem('hs_difficulty', currentDifficulty);
+        }
         customTemplateId = btn.dataset.retryId;
         currentVariant = Math.floor(Math.random() * 90) + 1;
         setTab('home');
@@ -811,7 +896,7 @@
     if (diffSelector) {
       diffSelector.querySelectorAll('.diff-chip').forEach(btn => {
         btn.onclick = () => {
-          const newDiff = btn.dataset.diff;
+          const newDiff = normalizeDifficulty(btn.dataset.diff);
           if (currentDifficulty !== newDiff) {
             currentDifficulty = newDiff;
             localStorage.setItem('hs_difficulty', currentDifficulty);
