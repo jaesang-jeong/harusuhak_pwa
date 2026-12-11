@@ -41,3 +41,15 @@
 - git status & git push origin main → https://github.com/jaesang-jeong/harusuhak_pwa.git main 브랜치 푸시 성공 (ea9fdec)
 3. 미해결 / 제안:
 - 없음
+
+
+## 2026-12-11 09:05 — 문제은행 부동소수점 정밀도 오차·무한소수 노출 수정 및 수식 표기 정규화
+
+[DONE]
+1. 수정 파일:
+- problem-bank.js : 공용 수식·정밀도 유틸리티(`cleanNum`, `formatFraction`, `formatComplex`, `formatImagFrac`, `formatPow`, `signedTerm`, `buildChoiceSet`) 및 `BAS-01/03/04/06/08/09/10/14`, `MID-01/03/04/05/07/09/10`, `HIG-02/03/06/08/09/10`, `LIF-02/05/08/09` 템플릿의 부동소수점 오차·무한소수 노출·계수/부호/공백/폴백 보기 오류 수정
+2. 검증:
+- `npm test` (`node test-bank.js`) → 총 56개 교육과정 유형, 1,568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 56개 유형 × [하/중/상] × 200 시드(총 33,600문항) 정밀 스캔 → 부동소수점 오차·무한소수·계수 `1x`/`1i`·`x^1`·`(x±0)`·`0.010`·이중 공백·부호 충돌·`/1` 보기·폴백 깨짐 0건 확인
+3. 미해결 / 제안:
+- 없음

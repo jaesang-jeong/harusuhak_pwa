@@ -84,6 +84,45 @@
     return Number(n).toLocaleString('ko-KR');
   }
 
+  function cleanNum(n, maxDecimals = 6) {
+    if (!Number.isFinite(n)) return n;
+    const val = Number(n.toFixed(maxDecimals));
+    return val === 0 ? 0 : val;
+  }
+
+  function formatFraction(num, den) {
+    if (den === 0) return String(num);
+    if (num === 0) return '0';
+    const sign = (num < 0) !== (den < 0) ? '-' : '';
+    const a = Math.abs(num);
+    const b = Math.abs(den);
+    const g = gcd(a, b);
+    const rn = a / g;
+    const rd = b / g;
+    return rd === 1 ? `${sign}${rn}` : `${sign}${rn}/${rd}`;
+  }
+
+  function formatComplex(re, im) {
+    if (re === 0 && im === 0) return '0';
+    if (re === 0) return signedTerm(im, 'i', true);
+    if (im === 0) return String(re);
+    return `${re} ${signedTerm(im, 'i', false)}`;
+  }
+
+  function formatImagFrac(num, den) {
+    const g = gcd(num, den);
+    const rn = num / g;
+    const rd = den / g;
+    if (rd === 1) return rn === 1 ? 'i' : `${rn}i`;
+    return `${rn}/${rd}i`;
+  }
+
+  function formatPow(base, exp) {
+    if (exp === 0) return '1';
+    if (exp === 1) return String(base);
+    return `${base}^${exp}`;
+  }
+
   function signedTerm(coef, variable = '', isFirst = false) {
     if (coef === 0) return '';
     const abs = Math.abs(coef);
@@ -91,40 +130,56 @@
     if (isFirst) {
       return (coef < 0 ? '−' : '') + numStr + variable;
     }
-    return (coef < 0 ? ' − ' : ' + ') + numStr + variable;
+    return (coef < 0 ? '− ' : '+ ') + numStr + variable;
   }
 
   function buildChoiceSet(rng, correct, distractors, fallbackGenerator) {
-    const correctStr = String(correct);
+    const norm = (s) => String(s).replace(/ {2,}/g, ' ').trim();
+    const correctStr = norm(correct);
     const unique = [correctStr];
 
     for (const d of distractors) {
-      const s = String(d);
+      const s = norm(d);
       if (s && !unique.includes(s)) {
         unique.push(s);
       }
       if (unique.length === 4) break;
     }
 
+    const numMatches = Array.from(correctStr.matchAll(/-?\d+(?:,\d{3})*(?:\.\d+)?/g));
+    const lastMatch = numMatches.length > 0 ? numMatches[numMatches.length - 1] : null;
+
     let attempt = 1;
     while (unique.length < 4) {
-      let candidate;
+      let candidate = '';
       if (typeof fallbackGenerator === 'function') {
-        candidate = String(fallbackGenerator(attempt));
-      } else {
-        const num = parseFloat(correctStr.replace(/[^0-9.-]/g, ''));
-        if (!isNaN(num)) {
-          const suffix = correctStr.replace(/[0-9.,-]/g, '');
-          candidate = comma(num + attempt * (attempt % 2 === 0 ? 1 : -1)) + suffix;
-        } else {
-          candidate = correctStr + ' (' + attempt + ')';
+        candidate = norm(fallbackGenerator(attempt));
+      } else if (lastMatch) {
+        const rawToken = lastMatch[0];
+        const idx = lastMatch.index;
+        const num = parseFloat(rawToken.replace(/,/g, ''));
+        const prevChar = idx > 0 ? correctStr[idx - 1] : '';
+        const step = Math.ceil(attempt / 2);
+        const delta = attempt % 2 === 1 ? step : -step;
+        const nextVal = cleanNum(num + delta);
+
+        const invalidPowerOrDen = (prevChar === '^' || prevChar === '/') && nextVal <= 1;
+        const invalidNonPositive = num > 0 && (prevChar === '' || prevChar === ' ') && nextVal <= 0;
+        if (!invalidPowerOrDen && !invalidNonPositive && !Number.isNaN(nextVal)) {
+          const formatted = rawToken.includes(',') ? comma(nextVal) : String(nextVal);
+          candidate = norm(
+            correctStr.slice(0, idx) + formatted + correctStr.slice(idx + rawToken.length)
+          );
         }
+      } else {
+        candidate = correctStr + ' (' + attempt + ')';
       }
+
       if (candidate && !unique.includes(candidate)) {
         unique.push(candidate);
       }
       attempt++;
-      if (attempt > 30) break;
+      if (attempt > 40) break;
     }
 
     const shuffled = rng.shuffle(unique.slice(0, 4));
@@ -182,7 +237,7 @@
               const distractors = [
                 `${smaller}가 ${diffVal}/${d}만큼 더 크다`,
                 `두 분수의 크기가 같다`,
-                `${smaller}가 1/${d}만큼 더 크다`
+                `${smaller}가 ${diffVal === 1 ? 2 : 1}/${d}만큼 더 크다`
               ];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
@@ -400,7 +455,8 @@
               const rNum = num / g;
               const rDen = b / g;
               const correct = rNum === rDen ? '1' : `${rNum}/${rDen}`;
-              const distractors = [`${a + c}/${b * 2}`, `${Math.abs(a - c) || 1}/${b}`, `${rNum + 1}/${rDen}`];
+              const wrong3 = rDen === 1 ? `${rNum + 1}` : `${rNum + 1}/${rDen}`;
+              const distractors = [`${a + c}/${b * 2}`, `${Math.abs(a - c) || 1}/${b}`, wrong3];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★☆☆ 기초 (하)',
@@ -511,9 +567,9 @@
             if (diff === '하') {
               const den = rng.pick([5, 10, 20, 25, 50]);
               const num = rng.int(1, den - 1);
-              const pct = (num / den) * 100;
+              const pct = cleanNum((num * 100) / den);
               const correct = `${pct}%`;
-              const distractors = [`${pct / 10}%`, `${pct + 10}%`, `${100 - pct}%`];
+              const distractors = [`${cleanNum(pct / 10)}%`, `${cleanNum(pct + 10)}%`, `${cleanNum(100 - pct)}%`];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★☆☆ 기초 (하)',
@@ -531,14 +587,17 @@
             }
 
             if (diff === '상') {
-              // 초6 최상위수학 심화: 소금물 농도 비율
-              const salt = rng.pick([15, 20, 30, 40]);
-              const water = rng.pick([185, 180, 270, 360]);
+              // 초6 최상위수학 심화: 소금물 농도 비율 (정확한 유한 백분율 보장)
+              const [salt, water] = rng.pick([
+                [15, 185], [20, 180], [30, 170], [40, 160],
+                [30, 270], [45, 255], [60, 240], [75, 225],
+                [40, 360], [60, 340], [80, 320], [25, 225]
+              ]);
               const total = salt + water;
-              const pct = (salt / total) * 100;
+              const pct = cleanNum((salt * 100) / total);
               const correct = `${pct}%`;
-              const naivePct = Math.round((salt / water) * 100);
-              const distractors = [`${naivePct}%`, `${pct + 5}%`, `${pct / 2}%`];
+              const naivePct = Math.round((salt * 100) / water);
+              const distractors = [`${naivePct}%`, `${cleanNum(pct + 5)}%`, `${cleanNum(pct / 2)}%`];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★★★ 심화·기출 (상)',
@@ -558,12 +617,13 @@
 
             const total = rng.pick([20, 25, 40, 50]);
             const success = rng.int(Math.floor(total * 0.5), Math.floor(total * 0.95));
-            const pct = (success / total) * 100;
+            const pct = cleanNum((success * 100) / total);
+            const ratio = cleanNum(success / total);
             const correct = `${pct}%`;
             const distractors = [
-              `${100 - pct}%`,
-              `${Math.round((success / (total - success)) * 100)}%`,
-              `${pct - 5}%`
+              `${cleanNum(100 - pct)}%`,
+              `${Math.round((success * 100) / (total - success))}%`,
+              `${cleanNum(pct - 5)}%`
             ];
             const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
 
@@ -576,8 +636,8 @@
               hint: `백분율은 (비교하는 양 ÷ 기준량) × 100 입니다. 전체 시도 횟수가 기준량(${total})입니다.`,
               steps: [
                 `기준량은 전체 시도 횟수 ${total}이고, 비교하는 양은 성공 횟수 ${success}입니다.`,
-                `비율은 ${success} ÷ ${total} = ${success / total} 입니다.`,
-                `이를 백분율(%)로 나타내면 ${success / total} × 100 = ${pct}% 입니다.`
+                `비율은 ${success} ÷ ${total} = ${ratio} 입니다.`,
+                `이를 백분율(%)로 나타내면 ${ratio} × 100 = ${pct}% 입니다.`
               ]
             };
           }
@@ -748,11 +808,11 @@
             const askLarger = rng.next() > 0.5;
             const targetRatio = askLarger ? Math.max(r1, r2) : Math.min(r1, r2);
             const otherRatio = askLarger ? Math.min(r1, r2) : Math.max(r1, r2);
-            const ans = total * (targetRatio / sumR);
+            const ans = unit * targetRatio;
 
             const correct = `${ans}개`;
             const distractors = [
-              `${total * (otherRatio / sumR)}개`,
+              `${unit * otherRatio}개`,
               `${Math.round(total / targetRatio)}개`,
               `${ans + sumR}개`
             ];
@@ -885,8 +945,11 @@
               const resNum = num;
               const resDen = den * div;
               const g = gcd(resNum, resDen);
-              const correct = `${resNum / g}/${resDen / g}`;
-              const distractors = [`${(num * div) / g}/${den}`, `${resNum}/${den + div}`, `${resNum / g + 1}/${resDen / g}`];
+              const rNum = resNum / g;
+              const rDen = resDen / g;
+              const correct = formatFraction(resNum, resDen);
+              const wrong3 = rDen === 1 ? `${rNum + 1}` : `${rNum + 1}/${rDen}`;
+              const distractors = [formatFraction(num * div, den), `${resNum}/${den + div}`, wrong3];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★☆☆ 기초 (하)',
@@ -931,18 +994,17 @@
 
             const bottles = rng.int(3, 7);
             const totalLit = rng.pick([6, 8, 10, 12]);
-            const perBottle = totalLit / bottles;
-            const fracStr = `${totalLit}/${bottles}`;
             const g = gcd(totalLit, bottles);
-            const redFrac = g > 1 ? `${totalLit / g}/${bottles / g}` : fracStr;
+            const redFrac = formatFraction(totalLit, bottles);
             const whole = Math.floor(totalLit / bottles);
             const rem = totalLit % bottles;
             const mixedStr = rem === 0 ? `${whole}L` : `${whole}과 ${rem / g}/${bottles / g}L`;
+            const wrongRem = rem + 1 < bottles ? rem + 1 : (rem > 1 ? rem - 1 : 1);
 
-            const correct = `${mixedStr} (${redFrac}L)`;
+            const correct = rem === 0 ? mixedStr : `${mixedStr} (${redFrac}L)`;
             const distractors = [
-              `${bottles / g}/${totalLit / g}L`,
-              `${whole}과 ${(rem + 1) % bottles}/${bottles}L`,
+              `${formatFraction(bottles, totalLit)}L`,
+              `${whole}과 ${wrongRem}/${bottles}L`,
               `${whole + 1}L`
             ];
             const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
@@ -956,7 +1018,7 @@
               hint: `(전체 물의 양) ÷ (병의 개수) = ${totalLit} ÷ ${bottles} = ${totalLit}/${bottles} 로 나타낸 뒤 대분수로 정리해 보세요.`,
               steps: [
                 `한 병에 담기는 물의 양은 전체 양을 병의 개수로 나눈 ${totalLit} ÷ ${bottles} = ${totalLit}/${bottles}L 입니다.`,
-                `대분수로 나타내면 ${totalLit} ÷ ${bottles} = 몫이 ${whole}, 나머지가 ${rem}이므로 ${mixedStr} (${redFrac}L)입니다.`
+                `대분수로 나타내면 ${totalLit} ÷ ${bottles} = 몫이 ${whole}, 나머지가 ${rem}이므로 ${correct}입니다.`
               ]
             };
           }
@@ -975,9 +1037,9 @@
             if (diff === '하') {
               const div = rng.pick([2, 4, 5]);
               const ans = rng.pick([1.2, 1.4, 2.3, 3.1, 4.2]);
-              const num = Math.round(ans * div * 10) / 10;
+              const num = cleanNum(ans * div);
               const correct = `${ans}`;
-              const distractors = [`${Math.round(ans * 10)}`, `${ans + 0.3}`, `${Math.round(ans / 2 * 10) / 10}`];
+              const distractors = [`${Math.round(ans * 10)}`, `${cleanNum(ans + 0.3)}`, `${cleanNum(ans / 2)}`];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★☆☆ 기초 (하)',
@@ -1063,9 +1125,9 @@
           generate(rng, diff = '중') {
             if (diff === '하') {
               const r = rng.pick([2, 3, 5, 10]);
-              const area = Math.round(r * r * 3.14 * 100) / 100;
+              const area = cleanNum(r * r * 3.14, 2);
               const correct = `${area} cm²`;
-              const distractors = [`${Math.round(2 * r * 3.14 * 100) / 100} cm²`, `${area + 3.14} cm²`, `${r * r} cm²`];
+              const distractors = [`${cleanNum(2 * r * 3.14, 2)} cm²`, `${cleanNum(area + 3.14, 2)} cm²`, `${r * r} cm²`];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★☆☆ 기초 (하)',
@@ -1086,9 +1148,11 @@
               // 동심원 도넛 모양 넓이 (최상위 심화)
               const rIn = rng.pick([3, 4, 5]);
               const rOut = rIn + rng.pick([2, 3]);
-              const area = Math.round((rOut * rOut - rIn * rIn) * 3.14 * 100) / 100;
+              const areaOut = cleanNum(rOut * rOut * 3.14, 2);
+              const areaIn = cleanNum(rIn * rIn * 3.14, 2);
+              const area = cleanNum((rOut * rOut - rIn * rIn) * 3.14, 2);
               const correct = `${area} cm²`;
-              const distractors = [`${Math.round((rOut - rIn) * (rOut - rIn) * 3.14 * 100) / 100} cm²`, `${area + 6.28} cm²`, `${(rOut * rOut - rIn * rIn)} cm²`];
+              const distractors = [`${cleanNum((rOut - rIn) * (rOut - rIn) * 3.14, 2)} cm²`, `${cleanNum(area + 6.28, 2)} cm²`, `${rOut * rOut - rIn * rIn} cm²`];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★★★ 심화·기출 (상)',
@@ -1099,8 +1163,8 @@
                 answerIndex,
                 hint: `(큰 원의 넓이) − (작은 원의 넓이) = (${rOut}² − ${rIn}²) × 3.14 로 묶어서 계산해 보세요.`,
                 steps: [
-                  `큰 원의 넓이: ${rOut} × ${rOut} × 3.14 = ${rOut * rOut * 3.14} cm²`,
-                  `작은 원의 넓이: ${rIn} × ${rIn} × 3.14 = ${rIn * rIn * 3.14} cm²`,
+                  `큰 원의 넓이: ${rOut} × ${rOut} × 3.14 = ${areaOut} cm²`,
+                  `작은 원의 넓이: ${rIn} × ${rIn} × 3.14 = ${areaIn} cm²`,
                   `두 원 사이의 넓이 = (${rOut}² − ${rIn}²) × 3.14 = ${rOut * rOut - rIn * rIn} × 3.14 = ${area} cm² 입니다.`
                 ]
               };
@@ -1457,14 +1521,14 @@
             const p2 = rng.pick([20, 25]);
             const p3 = 100 - p1 - p2;
 
-            const count1 = (total * p1) / 100;
-            const angle1 = (p1 / 100) * 360;
+            const count1 = cleanNum((total * p1) / 100);
+            const angle1 = cleanNum((p1 * 360) / 100);
 
             const correct = `${count1}명 (원그래프 중심각: ${angle1}°)`;
             const distractors = [
               `${count1}명 (원그래프 중심각: ${p1}°)`,
-              `${(total * p2) / 100}명 (원그래프 중심각: ${angle1}°)`,
-              `${count1 + 10}명 (원그래프 중심각: ${angle1 + 10}°)`
+              `${cleanNum((total * p2) / 100)}명 (원그래프 중심각: ${angle1}°)`,
+              `${count1 + 10}명 (원그래프 중심각: ${cleanNum(angle1 + 10)}°)`
             ];
             const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
 
@@ -1590,7 +1654,7 @@
               steps: [
                 `분배법칙을 이용하여 좌변의 괄호를 풀면 ${a}x ${a * b >= 0 ? '+ ' + (a * b) : '− ' + Math.abs(a * b)} = ${cStr}${dStr} 입니다.`,
                 `미지수 x가 있는 항을 좌변으로, 상수항을 우변으로 이항하면 (${a} − ${c})x = ${d} − (${a * b}) 입니다.`,
-                `정리하면 ${a - c}x = ${d - a * b} 이므로 양변을 ${a - c}(으)로 나누면 x = ${x} 입니다.`
+                `정리하면 ${a - c === 1 ? '' : a - c}x = ${d - a * b} 이므로 양변을 ${a - c}(으)로 나누면 x = ${x} 입니다.`
               ]
             };
           }
@@ -1723,11 +1787,13 @@
             }
 
             if (diff === '상') {
-              // 트랙 달리기 반대 방향 마주치기 (내신 킬러)
-              const track = rng.pick([1200, 1500, 1800, 2400]); // m
-              const vA = rng.pick([120, 150, 180]); // 분속 m
-              const vB = rng.pick([80, 100, 120]);
-              const t = track / (vA + vB);
+              // 트랙 달리기 반대 방향 마주치기 (내신 킬러 - 정수 시간 보장)
+              const [vA, vB] = rng.pick([
+                [120, 80], [150, 100], [180, 120],
+                [140, 60], [160, 90], [130, 70]
+              ]);
+              const t = rng.pick([4, 5, 6, 8, 10]);
+              const track = (vA + vB) * t;
               const correct = `${t}분 후`;
               const distractors = [`${t + 2}분 후`, `${Math.round(track / vA)}분 후`, `${Math.round(track / vB)}분 후`];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
@@ -1747,18 +1813,21 @@
               };
             }
 
-            const dist = rng.pick([12, 16, 20, 24, 30]);
-            const vGo = rng.pick([3, 4, 5, 6]);
-            const vBack = rng.pick([2, 3, 4]);
-            const tGo = dist / vGo;
-            const tBack = dist / vBack;
-            const totalHours = tGo + tBack;
+            const [dist, vGo, vBack] = rng.pick([
+              [12, 6, 4], [24, 6, 4], [12, 6, 2], [18, 6, 2],
+              [12, 4, 2], [24, 4, 2], [15, 5, 3], [30, 5, 3],
+              [18, 6, 3], [24, 8, 4]
+            ]);
+            const tGo = cleanNum(dist / vGo);
+            const tBack = cleanNum(dist / vBack);
+            const totalHours = cleanNum(tGo + tBack);
+            const avgSpeed = cleanNum((vGo + vBack) / 2);
 
             const correct = `${totalHours}시간 (${dist}km)`;
             const distractors = [
-              `${(dist * 2) / ((vGo + vBack) / 2)}시간 (단순 평균 속력 오산)`,
-              `${totalHours + 1}시간 (${dist}km)`,
-              `${dist / ((vGo + vBack) / 2)}시간 (${dist}km)`
+              `${cleanNum((dist * 2) / avgSpeed)}시간 (단순 평균 속력 오산)`,
+              `${cleanNum(totalHours + 1)}시간 (${dist}km)`,
+              `${cleanNum(dist / avgSpeed)}시간 (${dist}km)`
             ];
             const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
 
@@ -1815,10 +1884,10 @@
             }
 
             if (diff === '상') {
-              const m = rng.pick([1, 2, 3]);
-              const b = rng.pick([4, 6, 8, 12]);
-              const x0 = b / m;
-              const area = (x0 * b) / 2;
+              const m = rng.pick([1, 2, 3, 4]);
+              const x0 = rng.pick([2, 4, 6]);
+              const b = m * x0;
+              const area = cleanNum((x0 * b) / 2);
               const correct = `${area}`;
               const distractors = [`${area * 2}`, `${area + m}`, `${Math.max(1, area - 4)}`];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
@@ -1941,6 +2010,8 @@
             const b2 = rng.int(2, 4);
             const c2 = a2 * x + b2 * y;
 
+            const eq1 = `${a1 === 1 ? '' : a1}x + ${b1 === 1 ? '' : b1}y = ${c1}`;
+            const eq2 = `${a2 === 1 ? '' : a2}x + ${b2 === 1 ? '' : b2}y = ${c2}`;
             const correct = `x = ${x}, y = ${y}`;
             const distractors = [
               `x = ${y}, y = ${x}`,
@@ -1952,9 +2023,9 @@
             return {
               difficulty: '★★☆ 표준 (중)',
               question: `다음 연립일차방정식을 풀어 x와 y의 순서쌍을 바르게 구한 것은?
-[ ${a1}x + ${b1}y = ${c1} ]
-[ ${a2}x + ${b2}y = ${c2} ]`,
-              variablesInfo: { 계수1: `${a1}x + ${b1}y = ${c1}`, 계수2: `${a2}x + ${b2}y = ${c2}` },
+[ ${eq1} ]
+[ ${eq2} ]`,
+              variablesInfo: { 계수1: eq1, 계수2: eq2 },
               options,
               answerIndex,
               hint: `가감법을 사용하여 한 미지수의 계수를 맞춘 뒤 두 식을 빼서 한 문자를 소거해 보세요.`,
@@ -2132,7 +2203,7 @@
                 hint: `y = 0으로 두고 이차방정식의 두 실근 α, β를 구한 뒤 두 점 사이의 거리 |β − α|를 계산해 보세요.`,
                 steps: [
                   `x축과 만나는 점의 x좌표는 y = 0일 때의 해이므로 x² ${signedTerm(-sumRoots, 'x')} ${signedTerm(prodRoots, '')} = 0 입니다.`,
-                  `인수분해하면 (x ${alpha >= 0 ? '− ' + alpha : '+ ' + Math.abs(alpha)})(x ${beta >= 0 ? '− ' + beta : '+ ' + Math.abs(beta)}) = 0 이므로 두 근은 x = ${alpha}, x = ${beta} 입니다.`,
+                  `인수분해하면 ${alpha === 0 ? 'x' : `(x ${alpha > 0 ? '− ' + alpha : '+ ' + Math.abs(alpha)})`}${beta === 0 ? 'x' : `(x ${beta > 0 ? '− ' + beta : '+ ' + Math.abs(beta)})`} = 0 이므로 두 근은 x = ${alpha}, x = ${beta} 입니다.`,
                   `따라서 두 점 사이의 거리는 |${beta} − (${alpha})| = ${dist} 입니다.`
                 ]
               };
@@ -2271,7 +2342,7 @@
             if (diff === '하') {
               const a = rng.pick([-5, -4, -3, -2]);
               const b = rng.pick([6, 9, 12, 15]);
-              const ans = b / a;
+              const ans = cleanNum(b / a);
               const correct = `x < ${ans}`;
               const distractors = [`x > ${ans}`, `x < ${-ans}`, `x > ${-ans}`];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
@@ -2322,9 +2393,9 @@
 
             const a = rng.pick([-4, -3, -2]);
             const b = rng.int(1, 9);
-            const c = rng.int(a * 4, a * 2);
-            const ansNum = c - b;
-            const bound = ansNum / a;
+            const bound = rng.int(2, 6);
+            const ansNum = a * bound;
+            const c = ansNum + b;
 
             const correct = `x < ${bound}`;
             const distractors = [
@@ -2414,25 +2485,26 @@
             const p3 = rng.int(1, 3);
             const totalP = p1 * p2 - p3;
 
-            const correct = `x^${totalP}`;
+            const correct = formatPow('x', totalP);
             const distractors = [
-              `x^${p1 * p2 * p3}`,
-              `x^${(p1 + p2) - p3}`,
-              `x^${totalP + 1}`
+              formatPow('x', p1 * p2 * p3),
+              formatPow('x', (p1 + p2) - p3),
+              formatPow('x', totalP + 1),
+              formatPow('x', totalP + 2)
             ];
             const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
               question: `다음 지수법칙 식을 간단히 계산한 결과는?
-[ (x^${p1})^${p2} ÷ x^${p3} ]`,
-              variablesInfo: { 거듭제곱1: `(x^${p1})^${p2}`, 나눗셈: `x^${p3}` },
+[ (x^${p1})^${p2} ÷ ${formatPow('x', p3)} ]`,
+              variablesInfo: { 거듭제곱1: `(x^${p1})^${p2}`, 나눗셈: formatPow('x', p3) },
               options,
               answerIndex,
               hint: `지수법칙: (x^a)^b = x^(a×b) 이고, 밑이 같을 때 나눗셈은 지수끼리 뺍니다: x^m ÷ x^n = x^(m−n).`,
               steps: [
                 `(x^${p1})^${p2} = x^(${p1} × ${p2}) = x^${p1 * p2} 입니다.`,
-                `이를 x^${p3}으로 나누면 x^(${p1 * p2} − ${p3}) = x^${totalP} 가 됩니다.`
+                `이를 ${formatPow('x', p3)}(으)로 나누면 x^(${p1 * p2} − ${p3}) = ${correct} 가 됩니다.`
               ]
             };
           }
@@ -2984,6 +3056,8 @@
 
             const bStr = signedTerm(b, 'x');
             const constStr = shift === 0 ? '+ k' : (shift > 0 ? `+ k + ${shift}` : `+ k − ${Math.abs(shift)}`);
+            const kTerm = shift === 0 ? 'k' : (shift > 0 ? `(k + ${shift})` : `(k − ${Math.abs(shift)})`);
+            const negShiftStr = shift === 0 ? '' : (shift > 0 ? ` − ${shift}` : ` + ${Math.abs(shift)}`);
 
             const correct = `${maxIntK} (조건: k < ${bound})`;
             const distractors = [
@@ -2996,14 +3070,14 @@
             return {
               difficulty: '★★☆ 표준 (중)',
               question: `x에 대한 이차방정식 x² ${bStr} ${constStr} = 0 이 서로 다른 두 실근을 갖도록 하는 실수 k의 값의 범위와, 이를 만족시키는 가장 큰 정수 k의 값은?`,
-              variablesInfo: { 일차항계수: b, 상수항: `k + (${shift})`, 경계값: bound },
+              variablesInfo: { 일차항계수: b, 상수항: kTerm, 경계값: bound },
               options,
               answerIndex,
-              hint: `'서로 다른 두 실근'이므로 판별식 D > 0 (등호 제외!)이어야 합니다. 짝수 판별식 D/4 = (${halfB})² − (k + ${shift}) > 0을 풀어 보세요.`,
+              hint: `'서로 다른 두 실근'이므로 판별식 D > 0 (등호 제외!)이어야 합니다. 짝수 판별식 D/4 = (${halfB})² − ${kTerm} > 0을 풀어 보세요.`,
               steps: [
                 `이차방정식이 서로 다른 두 실근을 가지려면 판별식 D > 0이어야 합니다.`,
-                `짝수 판별식을 적용하면 D/4 = (${halfB})² − 1×(k ${shift >= 0 ? '+ ' + shift : '− ' + Math.abs(shift)}) > 0 입니다.`,
-                `${halfB * halfB} − k ${shift >= 0 ? '− ' + shift : '+ ' + Math.abs(shift)} > 0 에서 k < ${bound} 이므로, 가장 큰 정수 k의 값은 ${maxIntK}입니다.`
+                `짝수 판별식을 적용하면 D/4 = (${halfB})² − 1×${kTerm} > 0 입니다.`,
+                `${halfB * halfB} − k${negShiftStr} > 0 에서 k < ${bound} 이므로, 가장 큰 정수 k의 값은 ${maxIntK}입니다.`
               ]
             };
           }
@@ -3054,8 +3128,9 @@
               const g = gcd(sum, prod);
               const rNum = sum / g;
               const rDen = prod / g;
-              const correct = `${rNum}/${rDen}`;
-              const distractors = [`${rDen}/${rNum}`, `${-rNum}/${rDen}`, `${sum * prod}`];
+              const correct = formatFraction(sum, prod);
+              const wrongInv = rNum !== rDen ? formatFraction(prod, sum) : formatFraction(rNum + 1, rDen + 1);
+              const distractors = [wrongInv, formatFraction(-sum, prod), `${sum * prod}`];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★★★ 심화·기출 (상)',
@@ -3068,7 +3143,7 @@
                 steps: [
                   `근과 계수의 관계에 의해 α + β = ${sum}, αβ = ${prod} 입니다.`,
                   `1/α + 1/β 를 통분하면 (α + β) / (αβ) 입니다.`,
-                  `대입하면 ${sum}/${prod} 이며, 약분하여 기약분수로 나타내면 ${correct} 입니다.`
+                  `대입하면 ${sum}/${prod} 이며, 기약분수로 나타내면 ${correct} 입니다.`
                 ]
               };
             }
@@ -3354,7 +3429,7 @@
                 steps: [
                   `등차수열의 합 S_n이 최대가 되려면 양수인 항까지만 더해야 합니다. (음수를 더하면 합이 감소함)`,
                   `일반항 a_n = ${a1} + (n − 1)×(${d}) = ${a1 - d} ${signedTerm(d, 'n')} > 0 을 풉니다.`,
-                  `${Math.abs(d)}n < ${a1 - d} 이므로 n < ${(a1 - d) / Math.abs(d)} 입니다.`,
+                  `${Math.abs(d)}n < ${a1 - d} 이므로 n < ${(a1 - d) % Math.abs(d) === 0 ? (a1 - d) / Math.abs(d) : `${formatFraction(a1 - d, Math.abs(d))} (≈ ${cleanNum((a1 - d) / Math.abs(d), 2)})`} 입니다.`,
                   `따라서 양수가 되는 마지막 항은 제${nMax}항이므로 S_n은 n = ${nMax}일 때 최댓값을 갖습니다.`
                 ]
               };
@@ -3505,20 +3580,22 @@
               const b2 = rng.int(-4, 4) || 3;
               const rA = a1 + a2;
               const rB = b1 + b2;
-              const correct = `${rA} ${signedTerm(rB, 'i')}`;
-              const distractors = [`${rA} ${signedTerm(-rB, 'i')}`, `${a1 - a2} ${signedTerm(rB, 'i')}`, `${rA + 1} ${signedTerm(rB, 'i')}`];
+              const z1Str = formatComplex(a1, b1);
+              const z2Str = formatComplex(a2, b2);
+              const correct = formatComplex(rA, rB);
+              const distractors = [formatComplex(rA, -rB), formatComplex(a1 - a2, rB), formatComplex(rA + 1, rB)];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★☆☆ 기초 (하)',
                 sourceRef: '공통수학1 교과서 2단원 (복소수의 덧셈)',
-                question: `두 복소수의 합 (${a1} ${signedTerm(b1, 'i')}) + (${a2} ${signedTerm(b2, 'i')}) 을 계산한 결과는?`,
-                variablesInfo: { z1: `${a1} + ${b1}i`, z2: `${a2} + ${b2}i`, 결과: correct },
+                question: `두 복소수의 합 (${z1Str}) + (${z2Str}) 을 계산한 결과는?`,
+                variablesInfo: { z1: z1Str, z2: z2Str, 결과: correct },
                 options,
                 answerIndex,
                 hint: `실수부는 실수부끼리, 허수부는 허수부끼리 더합니다.`,
                 steps: [
                   `실수부: (${a1}) + (${a2}) = ${rA}`,
-                  `허수부: (${b1})i + (${b2})i = ${rB}i`,
+                  `허수부: (${b1})i + (${b2})i = ${rB === 0 ? '0' : signedTerm(rB, 'i', true)}`,
                   `따라서 합은 ${correct} 입니다.`
                 ]
               };
@@ -3553,25 +3630,27 @@
             const a = rng.pick([1, 2, 3]);
             const b = rng.pick([1, 2]);
             const den = a * a + b * b;
-            const correct = `${a}/${den} − ${b}/${den}i`;
+            const bTerm = b === 1 ? 'i' : `${b}i`;
+            const correct = `${formatFraction(a, den)} − ${formatImagFrac(b, den)}`;
             const distractors = [
-              `${a}/${den} + ${b}/${den}i (부호 미변경)`,
-              `${a}/${a + b} − ${b}/${a + b}i`,
-              `${1 / a} − ${1 / b}i`
+              `${formatFraction(a, den)} + ${formatImagFrac(b, den)} (부호 미변경)`,
+              `${formatFraction(a, a + b)} − ${formatImagFrac(b, a + b)}`,
+              `${formatFraction(b, den)} − ${formatImagFrac(a, den)}`,
+              `${formatFraction(a, den + 1)} − ${formatImagFrac(b, den + 1)}`
             ];
             const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
 
             return {
               difficulty: '★★☆ 표준 (중)',
-              question: `복소수 1 / (${a} + ${b}i) 의 분모를 실수화하여 a + bi 꼴로 나타낸 것은? (단, i = √−1)`,
-              variablesInfo: { 복소수분모: `${a} + ${b}i`, 분모제곱합: den },
+              question: `복소수 1 / (${a} + ${bTerm}) 의 분모를 실수화하여 a + bi 꼴로 나타낸 것은? (단, i = √−1)`,
+              variablesInfo: { 복소수분모: `${a} + ${bTerm}`, 분모제곱합: den },
               options,
               answerIndex,
-              hint: `분모의 켤레복소수인 (${a} − ${b}i)를 분모와 분자에 각각 곱하세요. (a+bi)(a−bi) = a² + b² 입니다.`,
+              hint: `분모의 켤레복소수인 (${a} − ${bTerm})를 분모와 분자에 각각 곱하세요. (a+bi)(a−bi) = a² + b² 입니다.`,
               steps: [
-                `분모와 분자에 켤레복소수 (${a} − ${b}i)를 곱합니다.`,
-                `분모는 (${a} + ${b}i)(${a} − ${b}i) = ${a}² − (${b}i)² = ${a * a} − (${b * b}×(−1)) = ${den} 입니다.`,
-                `분자는 1 × (${a} − ${b}i) = ${a} − ${b}i 입니다.`,
+                `분모와 분자에 켤레복소수 (${a} − ${bTerm})를 곱합니다.`,
+                `분모는 (${a} + ${bTerm})(${a} − ${bTerm}) = ${a}² − (${bTerm})² = ${a * a} − (${b * b}×(−1)) = ${den} 입니다.`,
+                `분자는 1 × (${a} − ${bTerm}) = ${a} − ${bTerm} 입니다.`,
                 `따라서 ${correct} 입니다.`
               ]
             };
@@ -3640,19 +3719,22 @@
 
             const x1 = rng.int(-3, 3);
             const y1 = rng.int(-2, 4);
-            const x2 = x1 + rng.pick([3, 5, 6]);
-            const y2 = y1 + rng.pick([3, 4, 6]);
-            const m = rng.pick([1, 2]);
-            const n = rng.pick([1, 2, 3]);
+            const [m, n] = rng.pick([[1, 2], [2, 1], [1, 3], [3, 1], [2, 3], [3, 2]]);
+            const sumMN = m + n;
+            const x2 = x1 + sumMN * rng.pick([1, 2]);
+            const y2 = y1 + sumMN * rng.pick([1, 2]);
 
-            const nx = (m * x2 + n * x1) / (m + n);
-            const ny = (m * y2 + n * y1) / (m + n);
+            const nx = (m * x2 + n * x1) / sumMN;
+            const ny = (m * y2 + n * y1) / sumMN;
+            const altNx = (m * x1 + n * x2) / sumMN;
+            const pNum = (v) => (v < 0 ? `(${v})` : String(v));
 
             const correct = `(${nx}, ${ny})`;
             const distractors = [
               `(${ny}, ${nx})`,
-              `(${Math.round(nx + 1)}, ${ny})`,
-              `(${(m * x1 + n * x2) / (m + n)}, ${ny})`
+              `(${nx + 1}, ${ny})`,
+              `(${altNx}, ${ny})`,
+              `(${nx}, ${ny + 1})`
             ];
             const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
 
@@ -3664,8 +3746,8 @@
               answerIndex,
               hint: `내분점 공식: x = (m×x₂ + n×x₁) / (m + n), y = (m×y₂ + n×y₁) / (m + n) 에 대입하세요.`,
               steps: [
-                `x좌표: (${m}×${x2} + ${n}×${x1}) / (${m} + ${n}) = ${m * x2 + n * x1} / ${m + n} = ${nx} 입니다.`,
-                `y좌표: (${m}×${y2} + ${n}×${y1}) / (${m} + ${n}) = ${m * y2 + n * y1} / ${m + n} = ${ny} 입니다.`,
+                `x좌표: (${m}×${pNum(x2)} + ${n}×${pNum(x1)}) / (${m} + ${n}) = ${m * x2 + n * x1} / ${sumMN} = ${nx} 입니다.`,
+                `y좌표: (${m}×${pNum(y2)} + ${n}×${pNum(y1)}) / (${m} + ${n}) = ${m * y2 + n * y1} / ${sumMN} = ${ny} 입니다.`,
                 `따라서 내분점 P의 좌표는 (${nx}, ${ny})입니다.`
               ]
             };
@@ -3682,17 +3764,23 @@
           conceptSummary: '원 (x − a)² + (y − b)² = r²의 중심의 좌표는 (a, b)이고 반지름의 길이는 r입니다.',
           formula: '(x − a)² + (y − b)² = r²',
           generate(rng, diff = '중') {
+            const sqTerm = (v, c) => (c === 0 ? `${v}²` : `(${v} ${c > 0 ? '− ' + c : '+ ' + Math.abs(c)})²`);
+            const oppSqTerm = (v, c) => (c === 0 ? `${v}²` : `(${v} ${c > 0 ? '+ ' + c : '− ' + Math.abs(c)})²`);
+
             if (diff === '하') {
               const a = rng.int(-3, 3);
               const b = rng.int(-3, 3);
               const r = rng.pick([2, 3, 4, 5]);
-              const aSign = a >= 0 ? `x − ${a}` : `x + ${Math.abs(a)}`;
-              const bSign = b >= 0 ? `y − ${b}` : `y + ${Math.abs(b)}`;
-              const correct = `(${aSign})² + (${bSign})² = ${r * r}`;
+              const xPart = sqTerm('x', a);
+              const yPart = sqTerm('y', b);
+              const correct = `${xPart} + ${yPart} = ${r * r}`;
+              const flipped = a !== 0
+                ? `${oppSqTerm('x', a)} + ${yPart} = ${r * r}`
+                : (b !== 0 ? `${xPart} + ${oppSqTerm('y', b)} = ${r * r}` : `(x − 1)² + ${yPart} = ${r * r}`);
               const distractors = [
-                `(${aSign})² + (${bSign})² = ${r}`,
-                `(${a >= 0 ? 'x + ' + a : 'x − ' + Math.abs(a)})² + (${bSign})² = ${r * r}`,
-                `(${aSign})² + (${bSign})² = ${r * 2}`
+                `${xPart} + ${yPart} = ${r}`,
+                flipped,
+                `${xPart} + ${yPart} = ${r * 2}`
               ];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
@@ -3705,7 +3793,7 @@
                 hint: `중심이 (a, b)이고 반지름이 r인 원의 방정식은 (x − a)² + (y − b)² = r² 입니다.`,
                 steps: [
                   `원의 방정식 표준형 공식 (x − a)² + (y − b)² = r² 에 대입합니다.`,
-                  `(${aSign})² + (${bSign})² = ${r}² = ${r * r} 입니다.`
+                  `${xPart} + ${yPart} = ${r}² = ${r * r} 입니다.`
                 ]
               };
             }
@@ -3738,8 +3826,8 @@
             const a = rng.int(-4, 4);
             const b = rng.int(-4, 4);
             const r = rng.pick([2, 3, 5]);
-            const aSign = a >= 0 ? `x − ${a}` : `x + ${Math.abs(a)}`;
-            const bSign = b >= 0 ? `y − ${b}` : `y + ${Math.abs(b)}`;
+            const xPart = sqTerm('x', a);
+            const yPart = sqTerm('y', b);
 
             const correct = `중심 (${a}, ${b}), 반지름 ${r}`;
             const distractors = [
@@ -3751,7 +3839,7 @@
 
             return {
               difficulty: '★★☆ 표준 (중)',
-              question: `원의 방정식 (${aSign})² + (${bSign})² = ${r * r} 의 중심의 좌표와 반지름의 길이를 바르게 짝지은 것은?`,
+              question: `원의 방정식 ${xPart} + ${yPart} = ${r * r} 의 중심의 좌표와 반지름의 길이를 바르게 짝지은 것은?`,
               variablesInfo: { 중심x: a, 중심y: b, 반지름: r },
               options,
               answerIndex,
@@ -4268,6 +4356,7 @@
                 `${comma(simpleTotalInterest)}원`
               ];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
+              const rateDec = (r / 100).toFixed(2);
 
               return {
                 difficulty: '★★★ 심화·기출 (상)',
@@ -4278,8 +4367,8 @@
                 answerIndex,
                 hint: `단리 총이자는 원금 × 이율 × 3이고, 연복리 만기 원리합계는 원금 × (1 + 이율)³ 입니다.`,
                 steps: [
-                  `단리 총이자: ${comma(p)} × 0.0${r} × 3 = ${comma(simpleTotalInterest)}원`,
-                  `연복리 총이자: ${comma(p)} × (1 + 0.0${r})³ − ${comma(p)} = ${comma(compoundTotalInterest)}원`,
+                  `단리 총이자: ${comma(p)} × ${rateDec} × 3 = ${comma(simpleTotalInterest)}원`,
+                  `연복리 총이자: ${comma(p)} × (1 + ${rateDec})³ − ${comma(p)} = ${comma(compoundTotalInterest)}원`,
                   `복리 이자와 단리 이자의 차이: ${comma(compoundTotalInterest)} − ${comma(simpleTotalInterest)} = ${comma(diffInterest)}원 입니다.`
                 ]
               };
@@ -4530,9 +4619,9 @@
           formula: '총 유류비 = (총 주행 거리 ÷ 연비) × 1L당 유가',
           generate(rng, diff = '중') {
             if (diff === '하') {
-              const km = rng.pick([100, 200, 300]);
-              const eff = rng.pick([10, 15, 20]);
-              const neededLit = km / eff;
+              const eff = rng.pick([10, 12, 15, 20]);
+              const neededLit = rng.pick([5, 10, 15, 20]);
+              const km = eff * neededLit;
               const correct = `${neededLit} L`;
               const distractors = [`${neededLit + 5} L`, `${km * eff} L`, `${Math.round(neededLit / 2)} L`];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
@@ -4579,12 +4668,11 @@
               };
             }
 
-            const dist = rng.pick([240, 300, 360, 420]);
             const eff = rng.pick([12, 14, 15, 16]);
+            const liters = rng.pick([15, 20, 25, 30]);
+            const dist = eff * liters;
             const pricePerL = rng.pick([1600, 1650, 1700]);
-
-            const liters = dist / eff;
-            const totalCost = Math.round(liters * pricePerL);
+            const totalCost = liters * pricePerL;
 
             const correct = `${comma(totalCost)}원 (${liters}L 소모)`;
             const distractors = [
@@ -4863,8 +4951,8 @@
             const preferentialPct = rng.pick([80, 90]);
             const targetUSD = rng.pick([500, 1000]);
 
-            const discountedSpread = rawSpread * (1 - preferentialPct / 100);
-            const appliedRate = baseRate + discountedSpread;
+            const discountedSpread = cleanNum((rawSpread * (100 - preferentialPct)) / 100);
+            const appliedRate = cleanNum(baseRate + discountedSpread);
             const totalWon = Math.round(appliedRate * targetUSD);
             const savedWon = Math.round(rawSpread * (preferentialPct / 100) * targetUSD);
 
@@ -4957,18 +5045,21 @@
               };
             }
 
-            const mbps = rng.pick([80, 160, 240, 400, 800]); // 8의 배수
+            const mbps = rng.pick([80, 160, 200, 400, 800]); // 8의 배수 및 1000 약수 속도
             const speedMBps = mbps / 8;
             const fileSizeGB = rng.pick([1, 2, 3, 4, 5]);
             const fileSizeMB = fileSizeGB * 1000; // 1GB = 1,000MB 기준
-            const timeSec = fileSizeMB / speedMBps;
-            const min = Math.floor(timeSec / 60);
-            const sec = timeSec % 60;
-            const timeStr = min > 0 ? (sec > 0 ? `${min}분 ${sec}초` : `${min}분`) : `${sec}초`;
+            const timeSec = cleanNum(fileSizeMB / speedMBps);
+            const fmtSec = (s) => {
+              const m = Math.floor(s / 60);
+              const rem = cleanNum(s % 60);
+              return m > 0 ? (rem > 0 ? `${m}분 ${rem}초` : `${m}분`) : `${rem}초`;
+            };
+            const timeStr = fmtSec(timeSec);
 
             const correct = `${timeStr} (실제 속도: ${speedMBps} MB/s)`;
-            const naiveSec = fileSizeMB / mbps;
-            const naiveTimeStr = naiveSec >= 60 ? `${Math.floor(naiveSec / 60)}분 ${naiveSec % 60}초` : `${naiveSec}초`;
+            const naiveSec = cleanNum(fileSizeMB / mbps);
+            const naiveTimeStr = fmtSec(naiveSec);
             const distractors = [
               `${naiveTimeStr} (실제 속도를 ${mbps} MB/s로 오산)`,
               `${timeSec * 2}초 (실제 속도: ${speedMBps / 2} MB/s)`,
@@ -5547,12 +5638,14 @@
       seedString,
       variant,
       dateKey,
-      question: generated.question,
+      question: typeof generated.question === 'string' ? generated.question.replace(/ {2,}/g, ' ').trim() : generated.question,
       variablesInfo: generated.variablesInfo || {},
       options: generated.options,
       answerIndex: generated.answerIndex,
-      hint: generated.hint,
-      steps: generated.steps
+      hint: typeof generated.hint === 'string' ? generated.hint.replace(/ {2,}/g, ' ').trim() : generated.hint,
+      steps: Array.isArray(generated.steps)
+        ? generated.steps.map(s => (typeof s === 'string' ? s.replace(/ {2,}/g, ' ').trim() : s))
+        : generated.steps
     };
   }
 
