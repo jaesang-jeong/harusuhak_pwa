@@ -41,6 +41,11 @@
   let selectedOption = null;
   let isAnswered = false;
   let deferredInstallPrompt = null;
+  let swRegistration = null;
+  let waitingWorker = null;
+  let updateRequestedByUser = false;
+  let isRefreshingForUpdate = false;
+  let lastUpdateCheckAt = 0;
 
   function safeParseJSON(str, fallback) {
     try {
@@ -669,17 +674,178 @@
   // ---------------------------------------------------------------------------
   // 7. 탭 4: 설정 및 PWA/모바일 환경 제어
   // ---------------------------------------------------------------------------
+  function showUpdateBanner(worker) {
+    waitingWorker = worker || waitingWorker;
+    const banner = $('update-banner');
+    if (banner) banner.hidden = false;
+
+    const applyBtn = $('update-apply-btn');
+    if (applyBtn) {
+      applyBtn.disabled = false;
+      applyBtn.textContent = '지금 업데이트';
+    }
+    renderSettingsView();
+  }
+
+  function hideUpdateBanner() {
+    const banner = $('update-banner');
+    if (banner) banner.hidden = true;
+  }
+
+  function applyPendingUpdate() {
+    const worker = waitingWorker || (swRegistration && swRegistration.waiting);
+    if (!worker) {
+      hideUpdateBanner();
+      toast('현재 최신 버전을 사용 중이에요.');
+      return;
+    }
+    updateRequestedByUser = true;
+    const applyBtn = $('update-apply-btn');
+    if (applyBtn) {
+      applyBtn.disabled = true;
+      applyBtn.textContent = '업데이트 적용 중…';
+    }
+    worker.postMessage({ type: 'SKIP_WAITING' });
+  }
+
+  function bindServiceWorkerLifecycle(reg) {
+    swRegistration = reg;
+    if (reg.waiting) {
+      showUpdateBanner(reg.waiting);
+    }
+
+    reg.addEventListener('updatefound', () => {
+      const installing = reg.installing;
+      if (!installing) return;
+
+      installing.addEventListener('statechange', () => {
+        if (installing.state === 'installed') {
+          if (navigator.serviceWorker.controller) {
+            showUpdateBanner(installing);
+          } else {
+            renderSettingsView();
+            toast('오프라인 학습 캐시 준비가 완료되었어요 ✓');
+          }
+        } else if (installing.state === 'activated') {
+          renderSettingsView();
+        }
+      });
+    });
+  }
+
+  async function checkForAppUpdate() {
+    if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) {
+      toast('현재 환경에서는 오프라인 캐시 업데이트를 지원하지 않아요.');
+      return;
+    }
+    if (!navigator.onLine) {
+      toast('오프라인 상태에서는 새 버전을 확인할 수 없어요.');
+      return;
+    }
+    if (waitingWorker || (swRegistration && swRegistration.waiting)) {
+      applyPendingUpdate();
+      return;
+    }
+    if (!swRegistration) {
+      toast('오프라인 캐시가 아직 초기화 중이에요. 잠시 후 다시 시도해 주세요.');
+      return;
+    }
+
+    const checkBtn = $('sw-check-update-btn');
+    if (checkBtn) {
+      checkBtn.disabled = true;
+      checkBtn.textContent = '🔄 업데이트 확인 중…';
+    }
+
+    try {
+      lastUpdateCheckAt = Date.now();
+      await swRegistration.update();
+      if (swRegistration.waiting) {
+        showUpdateBanner(swRegistration.waiting);
+        toast('새 버전이 준비되어 상단 안내를 표시했어요.');
+      } else if (swRegistration.installing) {
+        toast('새 버전을 백그라운드에서 내려받고 있어요…');
+      } else {
+        toast('현재 최신 버전을 사용 중이에요 ✓');
+      }
+    } catch (_) {
+      toast('업데이트 확인 중 문제가 발생했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      renderSettingsView();
+    }
+  }
+
+  function initServiceWorker() {
+    if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) {
+      return;
+    }
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (updateRequestedByUser && !isRefreshingForUpdate) {
+        isRefreshingForUpdate = true;
+        window.location.reload();
+        return;
+      }
+      waitingWorker = null;
+      hideUpdateBanner();
+      renderSettingsView();
+    });
+
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('./sw.js', { updateViaCache: 'none' })
+        .then(reg => {
+          bindServiceWorkerLifecycle(reg);
+          renderSettingsView();
+        })
+        .catch(() => {
+          renderSettingsView();
+        });
+    });
+  }
+
   function renderSettingsView() {
     $('level-select').value = level;
     const swStatus = $('sw-status');
-    if (swStatus) {
-      if ('serviceWorker' in navigator) {
-        swStatus.textContent = navigator.onLine
-          ? '정상 작동 중 (오프라인 캐시 준비 완료)'
-          : '오프라인 모드 (캐시된 데이터로 동작 중)';
+    const netBadge = $('net-status-badge');
+    const checkBtn = $('sw-check-update-btn');
+    const hasPendingUpdate = Boolean(waitingWorker || (swRegistration && swRegistration.waiting));
+    const swSupported = 'serviceWorker' in navigator && location.protocol.startsWith('http');
+
+    if (netBadge) {
+      netBadge.classList.remove('is-offline', 'is-update');
+      if (!navigator.onLine) {
+        netBadge.textContent = '오프라인';
+        netBadge.classList.add('is-offline');
+      } else if (hasPendingUpdate) {
+        netBadge.textContent = '업데이트 대기';
+        netBadge.classList.add('is-update');
       } else {
-        swStatus.textContent = '현재 브라우저 환경에서 Service Worker 미지원';
+        netBadge.textContent = '온라인';
       }
+    }
+
+    if (swStatus) {
+      if (!('serviceWorker' in navigator)) {
+        swStatus.textContent = '현재 브라우저 환경에서 Service Worker 미지원';
+      } else if (!location.protocol.startsWith('http')) {
+        swStatus.textContent = '로컬 파일 환경(HTTP/HTTPS 접속 시 오프라인 캐시 활성화)';
+      } else if (hasPendingUpdate) {
+        swStatus.textContent = '새 버전이 캐시되어 적용을 기다리고 있습니다.';
+      } else if (!navigator.onLine) {
+        swStatus.textContent = '오프라인 모드 (캐시된 문제은행으로 학습 가능)';
+      } else if (swRegistration && (swRegistration.active || navigator.serviceWorker.controller)) {
+        swStatus.textContent = '오프라인 캐시 활성화됨 (최신 상태 유지 중)';
+      } else {
+        swStatus.textContent = '오프라인 캐시 준비 중…';
+      }
+    }
+
+    if (checkBtn) {
+      checkBtn.disabled = !swSupported;
+      checkBtn.textContent = hasPendingUpdate
+        ? '✨ 새 버전 지금 적용하기'
+        : '🔄 앱 업데이트 확인';
     }
   }
 
@@ -909,12 +1075,43 @@
       }
     };
 
-    // Service Worker 등록
-    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      });
+    // PWA 업데이트 배너 및 네트워크 상태 이벤트
+    const applyUpdateBtn = $('update-apply-btn');
+    if (applyUpdateBtn) applyUpdateBtn.onclick = applyPendingUpdate;
+
+    const dismissUpdateBtn = $('update-dismiss-btn');
+    if (dismissUpdateBtn) {
+      dismissUpdateBtn.onclick = () => {
+        hideUpdateBanner();
+        toast('설정 탭에서 언제든 업데이트를 적용할 수 있어요.');
+      };
     }
+
+    const checkUpdateBtn = $('sw-check-update-btn');
+    if (checkUpdateBtn) checkUpdateBtn.onclick = checkForAppUpdate;
+
+    window.addEventListener('online', () => {
+      renderSettingsView();
+      toast('인터넷에 다시 연결되었어요.');
+    });
+
+    window.addEventListener('offline', () => {
+      renderSettingsView();
+      toast('오프라인 모드로 전환되었어요. 캐시된 문제로 계속 학습할 수 있어요.');
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!swRegistration || !navigator.onLine) return;
+      const now = Date.now();
+      if (now - lastUpdateCheckAt >= 30 * 60 * 1000) {
+        lastUpdateCheckAt = now;
+        swRegistration.update().catch(() => {});
+      }
+    });
+
+    // Service Worker 등록 및 생명주기 연동
+    initServiceWorker();
   }
 
   initEvents();
