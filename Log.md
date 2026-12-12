@@ -54,3 +54,18 @@
 - 일회성 node -e 목 DOM/localStorage 검증 → 난이도별 독립 기록·레거시 하위 호환·연속 학습(3일) 계산·부등호 및 XSS payload 이스케이프·오답노트 재도전 난이도 복원 통과
 3. 미해결 / 제안:
 - 실제 브라우저에서 `index.html` 로드 후 난이도 전환 및 오답노트 UI 수동 확인 권장
+
+
+## 2026-12-13 08:15 — 문제은행 수학적 오답 4개 유형 수정 및 buildChoiceSet 폴백·동치 보기 정비
+
+[DONE]
+1. 수정 파일:
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa-20261213-080700/problem-bank.js : 공용 유틸(`formatFrac`, `parseCanonicalNumericKey`, `generateFallbackChoice`), `buildChoiceSet()`, `BAS-03[하/중]`(섀도잉 해소), `BAS-08[하/중/상]`, `MID-14[중]`, `HIG-03[중/상]`, `HIG-08[중]`, `HIG-14[중]`, `LIF-06[중]` : 수학적 오답 4개 유형(`HIG-14[중]`, `BAS-08[상]`, `LIF-06[중]`, `HIG-03[중]`) 파라미터 제약 교정, `buildChoiceSet()` 포맷 보존형 숫자/분수 폴백 및 동치 수치·분수 중복 차단 도입, `MID-14[중]` 복수정답(`1/6` vs `6/36`) 및 미약분·`/1` 분모 보기 제거
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa-20261213-080700/Log.md : 파일 끝 : 작업 완료 이력 append
+2. 검증:
+- `node --check problem-bank.js` → exit code 0
+- `npm test` (`node test-bank.js`) → 총 56개 교육과정 유형, 1,568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 `node -e` 전수 점검 (56유형 × 3난이도 × 50변형 = 8,400문항) → `Total audited: 8400 problems`, `Issues found: 0` (exit code 0)
+3. 미해결 / 제안:
+- `HIG-09[중]` 등 소수 결과 무한소수 반올림 표기 개선은 기존 별도 백로그/후속 작업으로 유지
+- 실제 브라우저에서 `index.html` 로드 후 수정된 유형 렌더링 및 선택 동작 수동 확인 권장
