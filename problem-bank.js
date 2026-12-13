@@ -133,7 +133,165 @@
     return (coef < 0 ? '− ' : '+ ') + numStr + variable;
   }
 
+  function formatFrac(num, den) {
+    if (den < 0) {
+      num = -num;
+      den = -den;
+    }
+    if (num === 0) return '0';
+    const g = gcd(num, den);
+    const n = num / g;
+    const d = den / g;
+    return d === 1 ? String(n) : `${n}/${d}`;
+  }
+
+  function parseCanonicalNumericKey(str) {
+    const s = String(str).trim();
+    const fracMatch = s.match(/^([−-])?(\d+)\/(\d+)(\s*[%a-zA-Z°²³가-힣]+)?$/);
+    if (fracMatch) {
+      const sign = fracMatch[1] ? -1 : 1;
+      const num = parseInt(fracMatch[2], 10);
+      const den = parseInt(fracMatch[3], 10);
+      if (den === 0) return null;
+      const unit = (fracMatch[4] || '').trim();
+      const g = gcd(num, den);
+      const n = (sign * num) / g;
+      const d = den / g;
+      return `${n === 0 ? 0 : n}/${n === 0 ? 1 : d}|${unit}`;
+    }
+    const numMatch = s.match(/^([−-])?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(\s*[%a-zA-Z°²³가-힣]+)?$/);
+    if (numMatch) {
+      const intPart = numMatch[2].replace(/,/g, '');
+      const decPart = numMatch[3] || '';
+      if (intPart.length > 10 || decPart.length > 6) return null;
+      const sign = numMatch[1] ? -1 : 1;
+      const scale = Math.pow(10, decPart.length);
+      const raw = Number(intPart) * scale + (decPart ? Number(decPart) : 0);
+      const g = gcd(raw, scale);
+      const n = (sign * raw) / g;
+      const d = scale / g;
+      const unit = (numMatch[4] || '').trim();
+      return `${n === 0 ? 0 : n}/${n === 0 ? 1 : d}|${unit}`;
+    }
+    return null;
+  }
+
+  function generateFallbackChoice(correctStr, attempt) {
+    const tokenRegex = /([−-])?(\d+\/\d+|\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)/g;
+    const matches = [];
+    let m;
+    while ((m = tokenRegex.exec(correctStr)) !== null) {
+      let sign = m[1] || '';
+      let rawNum = m[2];
+      let index = m.index;
+      let length = m[0].length;
+      const prevChar = index > 0 ? correctStr[index - 1] : '';
+      if (sign && /[0-9a-zA-Z)]/.test(prevChar)) {
+        sign = '';
+        index += 1;
+        length -= 1;
+      } else if (!sign && /[a-zA-Z]/.test(prevChar)) {
+        continue;
+      }
+      matches.push({ sign, rawNum, index, length });
+    }
+
+    if (matches.length === 0) {
+      return `${correctStr} (${attempt})`;
+    }
+
+    const tok = matches[matches.length - 1];
+    const prefix = correctStr.slice(0, tok.index);
+    const suffix = correctStr.slice(tok.index + tok.length);
+    const mag = Math.ceil(attempt / 2);
+    const dir = attempt % 2 === 1 ? -1 : 1;
+    const offset = dir * mag;
+
+    if (tok.rawNum.includes('/')) {
+      const [numStr, denStr] = tok.rawNum.split('/');
+      const rawNum = parseInt(numStr, 10);
+      const den = parseInt(denStr, 10) || 1;
+      const origNum = tok.sign ? -rawNum : rawNum;
+      let newNum = origNum + offset;
+      const hasBinaryPrefix = /[+\-−]\s*$/.test(prefix);
+      const hasUnitOrTextSuffix = suffix.trim().length > 0;
+      const mustStayPositive = origNum > 0 && (hasBinaryPrefix || hasUnitOrTextSuffix || prefix.length === 0);
+      if (mustStayPositive && newNum <= 0) {
+        newNum = origNum + mag;
+      }
+      let formatted = formatFrac(newNum, den);
+      if (newNum < 0 && tok.sign === '−' && formatted.startsWith('-')) {
+        formatted = '−' + formatted.slice(1);
+      }
+      return `${prefix}${formatted}${suffix}`;
+    }
+
+    const hasComma = tok.rawNum.includes(',');
+    const decMatch = tok.rawNum.match(/\.(\d+)/);
+    const decPlaces = decMatch ? decMatch[1].length : 0;
+    const rawVal = Number(tok.rawNum.replace(/,/g, ''));
+    const origVal = tok.sign ? -rawVal : rawVal;
+
+    let step = 1;
+    if (decPlaces === 0 && /^\s*원/.test(suffix)) {
+      const absOrig = Math.abs(origVal);
+      if (absOrig >= 10000 && origVal % 5000 === 0) step = 5000;
+      else if (absOrig >= 1000 && origVal % 1000 === 0) step = 1000;
+      else if (absOrig >= 100 && origVal % 100 === 0) step = 100;
+      else if (absOrig >= 10 && origVal % 10 === 0) step = 10;
+    }
+
+    let newVal = origVal + dir * mag * step;
+    const isPositiveContext = /[+\-−^]\s*$/.test(prefix) || /반지름\s*$/.test(prefix);
+    const isUnitSuffix = /^\s*(원|%|cm|km|m(?:\b|[^a-zA-Z])|L(?:\b|[^a-zA-Z])|명|개|가지|자리|분|초|시간|일|도막)/.test(suffix);
+    if (origVal > 0 && (isPositiveContext || isUnitSuffix) && newVal <= 0) {
+      newVal = origVal + mag * step;
+    } else if (origVal >= 0 && isUnitSuffix && newVal < 0) {
+      newVal = origVal + mag * step;
+    }
+
+    let formatted;
+    if (decPlaces > 0) {
+      const rounded = Number(newVal.toFixed(decPlaces));
+      const absStr = String(Math.abs(rounded));
+      if (rounded < 0) {
+        formatted = (tok.sign === '−' ? '−' : '-') + absStr;
+      } else {
+        formatted = absStr;
+      }
+    } else {
+      const absStr = hasComma ? comma(Math.abs(newVal)) : String(Math.abs(newVal));
+      if (newVal < 0) {
+        formatted = (tok.sign === '−' ? '−' : '-') + absStr;
+      } else {
+        formatted = absStr;
+      }
+    }
+
+    return `${prefix}${formatted}${suffix}`;
+  }
+
   function buildChoiceSet(rng, correct, distractors, fallbackGenerator) {
+    const correctStr = String(correct);
+    const unique = [correctStr];
+    const seenKeys = new Set();
+    const correctKey = parseCanonicalNumericKey(correctStr);
+    if (correctKey) seenKeys.add(correctKey);
+
+    function tryAdd(rawCandidate) {
+      const s = String(rawCandidate);
+      if (!s || unique.includes(s)) return false;
+      const key = parseCanonicalNumericKey(s);
+      if (key) {
+        if (seenKeys.has(key)) return false;
+        seenKeys.add(key);
+      }
+      unique.push(s);
+      return true;
+    }
+
+    for (const d of distractors) {
+      tryAdd(d);
     const norm = (s) => String(s).replace(/ {2,}/g, ' ').trim();
     const normalizeChoice = (item) => {
       if (item && typeof item === 'object' && !Array.isArray(item)) {
@@ -162,6 +320,10 @@
 
     let attempt = 1;
     while (unique.length < 4) {
+      const candidate = typeof fallbackGenerator === 'function'
+        ? fallbackGenerator(attempt)
+        : generateFallbackChoice(correctStr, attempt);
+      tryAdd(candidate);
       let candidate = '';
       if (typeof fallbackGenerator === 'function') {
         candidate = norm(fallbackGenerator(attempt));
@@ -465,6 +627,13 @@
               const a = rng.int(1, Math.floor(b / 2));
               const c = rng.int(1, Math.floor(b / 2));
               const num = a + c;
+              const correct = formatFrac(num, b);
+              const distractors = [
+                formatFrac(num, b * 2),
+                formatFrac(Math.abs(a - c) || 1, b),
+                formatFrac(num + 1, b),
+                formatFrac(num + 2, b)
+              ];
               const g = gcd(num, b);
               const rNum = num / g;
               const rDen = b / g;
@@ -537,7 +706,7 @@
             const rNum = num / g;
             const rDen = den / g;
 
-            function formatFrac(n, m) {
+            function formatMixedFrac(n, m) {
               if (n >= m) {
                 const whole = Math.floor(n / m);
                 const rem = n % m;
@@ -546,10 +715,10 @@
               return `${n}/${m}`;
             }
 
-            const correct = formatFrac(rNum, rDen);
+            const correct = formatMixedFrac(rNum, rDen);
             const wrong1 = `${a + c}/${b + d}`;
-            const wrong2 = formatFrac(Math.abs(a * (den / b) - c * (den / d)) || 1, den);
-            const wrong3 = formatFrac(rNum + 1, rDen);
+            const wrong2 = formatMixedFrac(Math.abs(a * (den / b) - c * (den / d)) || 1, den);
+            const wrong3 = formatMixedFrac(rNum + 1, rDen);
             const { options, answerIndex } = buildChoiceSet(rng, correct, [wrong1, wrong2, wrong3]);
 
             return {
@@ -953,12 +1122,18 @@
           formula: 'A ÷ (b/c) = A × (c/b)',
           generate(rng, diff = '중') {
             if (diff === '하') {
-              const den = rng.pick([3, 5, 7]);
-              const num = rng.pick([2, 4, 6]);
+              const [num, den] = rng.pick([[2, 3], [2, 5], [4, 5], [2, 7], [4, 7], [6, 7]]);
               const div = rng.pick([2, 3, 4]);
               const resNum = num;
               const resDen = den * div;
               const g = gcd(resNum, resDen);
+              const correct = formatFrac(resNum, resDen);
+              const distractors = [
+                formatFrac(num * div, den),
+                formatFrac(resNum, den + div),
+                formatFrac(resNum / g + 1, resDen / g),
+                formatFrac(resNum / g, resDen / g + 1)
+              ];
               const rNum = resNum / g;
               const rDen = resDen / g;
               const correct = formatFraction(resNum, resDen);
@@ -982,13 +1157,14 @@
 
             if (diff === '상') {
               // 대분수 나눗셈 실생활 역산
-              const wDist = rng.pick([24, 30, 36, 42]);
-              const liters = rng.pick([[2, 1, 2], [3, 1, 2], [1, 3, 4]]); // w, n, d
+              const liters = rng.pick([[2, 1, 2], [3, 1, 2], [1, 3, 4], [2, 1, 4], [1, 2, 3]]); // w, n, d
               const [w, n, d] = liters;
-              const litVal = w + n / d;
-              const kmPerLiter = Math.round(wDist / litVal);
+              const impNum = w * d + n;
+              const k = rng.pick([4, 5, 6, 7]);
+              const wDist = impNum * k;
+              const kmPerLiter = k * d;
               const correct = `${kmPerLiter} km`;
-              const distractors = [`${kmPerLiter + 2} km`, `${Math.round(wDist * litVal)} km`, `${kmPerLiter - 3} km`];
+              const distractors = [`${kmPerLiter + 2} km`, `${Math.round((wDist * impNum) / d)} km`, `${kmPerLiter - 3} km`];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★★★ 심화·기출 (상)',
@@ -999,13 +1175,22 @@
                 answerIndex,
                 hint: `1 L당 달릴 수 있는 거리는 (전체 달린 거리) ÷ (사용한 휘발유 양)으로 계산합니다.`,
                 steps: [
-                  `${w}와 ${n}/${d}를 가분수로 고치면 ${w * d + n}/${d} L 입니다.`,
-                  `1 L당 거리는 ${wDist} ÷ (${w * d + n}/${d}) = ${wDist} × (${d}/${w * d + n}) 입니다.`,
-                  `계산하면 ${correct} 입니다.`
+                  `${w}와 ${n}/${d}를 가분수로 고치면 ${impNum}/${d} L 입니다.`,
+                  `1 L당 거리는 ${wDist} ÷ (${impNum}/${d}) = ${wDist} × (${d}/${impNum}) 입니다.`,
+                  `계산하면 ${wDist} × (${d}/${impNum}) = ${correct} 입니다.`
                 ]
               };
             }
 
+            const bottles = rng.pick([3, 4, 5, 6, 7]);
+            const validTotals = [7, 8, 9, 10, 11, 12, 13, 14].filter(t => t > bottles && t % bottles !== 0);
+            const totalLit = rng.pick(validTotals);
+            const g = gcd(totalLit, bottles);
+            const redFrac = formatFrac(totalLit, bottles);
+            const whole = Math.floor(totalLit / bottles);
+            const rem = totalLit % bottles;
+            const mixedStr = `${whole}과 ${formatFrac(rem, bottles)}L`;
+            const altRem = rem + 1 < bottles ? rem + 1 : rem - 1;
             const bottles = rng.int(3, 7);
             const totalLit = rng.pick([6, 8, 10, 12]);
             const g = gcd(totalLit, bottles);
@@ -1017,6 +1202,9 @@
 
             const correct = `${mixedStr}`;
             const distractors = [
+              `${formatFrac(bottles, totalLit)}L`,
+              `${whole}과 ${formatFrac(altRem, bottles)}L`,
+              `${whole + 1}L`
               { text: `${formatFraction(bottles, totalLit)}L`, reason: '나누는 수(병의 수)와 나누어지는 수(물의 양)의 분자·분모를 거꾸로 놓은 오답입니다.' },
               { text: `${whole}과 ${wrongRem}/${bottles}L`, reason: '가분수를 대분수로 고치는 과정에서 나머지를 잘못 구한 오답입니다.' },
               { text: `${whole + 1}L`, reason: '나머지 분수 부분을 무시하고 몫을 올림해 정수로 계산한 오답입니다.' },
@@ -2870,12 +3058,11 @@
                 if (a + b === targetSum) favCount++;
               }
             }
-            const g = gcd(favCount, 36);
-            const correct = `${favCount / g}/${36 / g}`;
+            const correct = formatFrac(favCount, 36);
             const distractors = [
-              `${(favCount + 1) / gcd(favCount + 1, 36)}/${36 / gcd(favCount + 1, 36)}`,
-              `${favCount}/36`,
-              `${Math.max(1, favCount - 1)}/36`
+              formatFrac(favCount + 1, 36),
+              formatFrac(favCount - 1, 36),
+              formatFrac(favCount >= 5 ? favCount - 2 : favCount + 2, 36)
             ];
             const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
 
@@ -3149,6 +3336,9 @@
             if (diff === '상') {
               // 역수의 합 1/alpha + 1/beta = (alpha + beta) / (alpha * beta) (학평 4점 기출)
               const sum = rng.pick([2, 3, 4, 5]);
+              const prod = rng.pick([2, 3, 4, 6].filter(p => p !== sum));
+              const correct = formatFrac(sum, prod);
+              const distractors = [formatFrac(prod, sum), formatFrac(-sum, prod), `${sum * prod}`];
               const prod = rng.pick([2, 3, 4, 6]);
               const g = gcd(sum, prod);
               const rNum = sum / g;
@@ -3168,13 +3358,15 @@
                 steps: [
                   `근과 계수의 관계에 의해 α + β = ${sum}, αβ = ${prod} 입니다.`,
                   `1/α + 1/β 를 통분하면 (α + β) / (αβ) 입니다.`,
+                  `대입하면 ${sum}/${prod} 이며, 약분하여 정리하면 ${correct} 입니다.`
                   `대입하면 ${sum}/${prod} 이며, 기약분수로 나타내면 ${correct} 입니다.`
                 ]
               };
             }
 
             const p = rng.pick([2, 3, 4, 5]);
-            const q = rng.pick([-4, -3, -2, 2, 3, 4]);
+            const validQ = [-4, -3, -2, -1, 1, 2, 3, 4].filter(cand => p * p - 4 * cand > 0);
+            const q = rng.pick(validQ);
             const sum = p;
             const prod = q;
             const val = sum * sum - 2 * prod;
@@ -3183,7 +3375,7 @@
             const distractors = [
               `${sum * sum + 2 * prod}`,
               `${sum * sum - prod}`,
-              `${val + 4}`
+              `${val + 5}`
             ];
             const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
 
@@ -3656,6 +3848,15 @@
             const a = rng.pick([1, 2, 3]);
             const b = rng.pick([1, 2]);
             const den = a * a + b * b;
+            const realStr = formatFrac(a, den);
+            const imagStr = formatFrac(b, den);
+            const correct = `${realStr} − ${imagStr}i`;
+            const wrongDen = a + b === den ? den + 2 : a + b;
+            const distractors = [
+              `${realStr} + ${imagStr}i`,
+              `${formatFrac(a, wrongDen)} − ${formatFrac(b, wrongDen)}i`,
+              `${formatFrac(1, a)} − ${formatFrac(1, b)}i`,
+              `${formatFrac(a, den * 2)} − ${formatFrac(b, den * 2)}i`
             const bTerm = b === 1 ? 'i' : `${b}i`;
             const correct = `${formatFraction(a, den)} − ${formatImagFrac(b, den)}`;
             const distractors = [
@@ -3675,6 +3876,10 @@
               optionReasons,
               hint: `분모의 켤레복소수인 (${a} − ${bTerm})를 분모와 분자에 각각 곱하세요. (a+bi)(a−bi) = a² + b² 입니다.`,
               steps: [
+                `분모와 분자에 켤레복소수 (${a} − ${b}i)를 곱합니다.`,
+                `분모는 (${a} + ${b}i)(${a} − ${b}i) = ${a}² − (${b}i)² = ${a * a} − (${b * b}×(−1)) = ${den} 입니다.`,
+                `분자는 1 × (${a} − ${b}i) = ${a} − ${b}i 입니다.`,
+                `따라서 ${a}/${den} − ${b}/${den}i${correct !== `${a}/${den} − ${b}/${den}i` ? ` = ${correct}` : ''} 입니다.`
                 `분모와 분자에 켤레복소수 (${a} − ${bTerm})를 곱합니다.`,
                 `분모는 (${a} + ${bTerm})(${a} − ${bTerm}) = ${a}² − (${bTerm})² = ${a * a} − (${b * b}×(−1)) = ${den} 입니다.`,
                 `분자는 1 × (${a} − ${bTerm}) = ${a} − ${bTerm} 입니다.`,
@@ -4191,10 +4396,10 @@
               };
             }
 
-            const alpha = rng.pick([1, 2]);
-            const beta = alpha + rng.pick([2, 3]);
+            const alpha = rng.pick([1, 2, 3]);
+            const beta = alpha + rng.pick([2, 4]);
 
-            const b = -Math.round((3 * (alpha + beta)) / 2);
+            const b = -(3 * (alpha + beta)) / 2;
             const c = 3 * alpha * beta;
             const maxVal = Math.pow(alpha, 3) + b * alpha * alpha + c * alpha;
             const minVal = Math.pow(beta, 3) + b * beta * beta + c * beta;
@@ -4215,7 +4420,7 @@
               answerIndex,
               hint: `f'(x) = 3x² + 2bx + c = 0 의 두 근에서 f'(x)의 부호가 양에서 음으로 바뀌면 극대, 음에서 양으로 바뀌면 극소입니다.`,
               steps: [
-                `f(x)를 미분하여 f'(x) = 0이 되는 점을 찾으면 x = ${alpha}와 x = ${beta}입니다.`,
+                `f(x)를 미분하면 f'(x) = 3x² ${signedTerm(2 * b, 'x')} ${signedTerm(c, '')} = 3(x − ${alpha})(x − ${beta}) = 0 이므로 x = ${alpha}와 x = ${beta}입니다.`,
                 `x = ${alpha}에서 도함수의 부호가 +에서 −로 바뀌므로 극댓값 f(${alpha}) = ${maxVal}을 갖습니다.`,
                 `x = ${beta}에서 도함수의 부호가 −에서 +로 바뀌므로 극솟값 f(${beta}) = ${minVal}을 갖습니다.`
               ]
@@ -4791,11 +4996,11 @@
             }
 
             const baseA = 0;
-            const perMinA = rng.pick([180, 200, 220]);
-            const baseB = rng.pick([15000, 20000]);
             const perMinB = rng.pick([80, 100]);
-
-            const breakEvenMin = Math.round((baseB - baseA) / (perMinA - perMinB));
+            const rateDiff = rng.pick([80, 100, 120]);
+            const perMinA = perMinB + rateDiff;
+            const breakEvenMin = rng.pick([100, 150, 200, 250]);
+            const baseB = rateDiff * breakEvenMin;
 
             const correct = `${breakEvenMin}분 초과 이용 시`;
             const distractors = [
@@ -4815,7 +5020,7 @@
               steps: [
                 `한 달 이용 시간을 x분이라 하면 A요금제 요금은 ${perMinA}x 원, B요금제 요금은 ${baseB} + ${perMinB}x 원입니다.`,
                 `B요금제가 더 유리하려면 ${perMinA}x > ${baseB} + ${perMinB}x 이어야 합니다.`,
-                `(${perMinA} − ${perMinB})x > ${baseB} → x > ${baseB} ÷ ${perMinA - perMinB} = ${breakEvenMin}분 입니다.`
+                `(${perMinA} − ${perMinB})x > ${baseB} → x > ${baseB} ÷ ${rateDiff} = ${breakEvenMin}분 입니다.`
               ]
             };
           }
