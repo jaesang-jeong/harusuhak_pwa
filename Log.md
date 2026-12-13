@@ -43,6 +43,31 @@
 - 없음
 
 
+## 2026-12-10 08:07 — Service Worker(sw.js) 오프라인 캐시 전략 및 차분한 PWA 업데이트 UX 개선
+
+[DONE]
+1. 수정 파일:
+- sw.js : 캐시 버전(harusuhak-v3) 갱신, 비강제 업데이트(SKIP_WAITING 메시지 기반), 네비게이션 Network-First + ./index.html 폴백, 정적 자산 Stale-While-Revalidate + event.waitUntil 보장 및 503 오프라인 폴백 응답 적용
+- index.html : 헤더 하단 새 버전 업데이트 안내 배너(#update-banner) 및 설정 탭 네트워크 상태 뱃지(#net-status-badge)·수동 업데이트 확인 버튼(#sw-check-update-btn) 추가
+- styles.css : 디지털 학습지 톤에 맞춘 .update-banner 및 .net-badge 스타일 추가
+- app.js : Service Worker 생명주기 추적(waiting 감지, 비강제 배너 제어, controllerchange 안전 새로고침), 설정 탭 실제 SW/네트워크 상태 반영, online/offline 및 visibilitychange 업데이트 확인 연동
+2. 검증:
+- node --check sw.js && node --check app.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+3. 미해결 / 제안:
+- 실제 HTTP/HTTPS 브라우저 환경에서 구버전 SW → 신버전 SW 전환 시 업데이트 배너 표시 및 오프라인 새로고침 동작 수동 확인 권장
+
+
+## 2026-12-11 09:05 — 문제은행 부동소수점 정밀도 오차·무한소수 노출 수정 및 수식 표기 정규화
+
+[DONE]
+1. 수정 파일:
+- problem-bank.js : 공용 수식·정밀도 유틸리티(`cleanNum`, `formatFraction`, `formatComplex`, `formatImagFrac`, `formatPow`, `signedTerm`, `buildChoiceSet`) 및 `BAS-01/03/04/06/08/09/10/14`, `MID-01/03/04/05/07/09/10`, `HIG-02/03/06/08/09/10`, `LIF-02/05/08/09` 템플릿의 부동소수점 오차·무한소수 노출·계수/부호/공백/폴백 보기 오류 수정
+2. 검증:
+- `npm test` (`node test-bank.js`) → 총 56개 교육과정 유형, 1,568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 56개 유형 × [하/중/상] × 200 시드(총 33,600문항) 정밀 스캔 → 부동소수점 오차·무한소수·계수 `1x`/`1i`·`x^1`·`(x±0)`·`0.010`·이중 공백·부호 충돌·`/1` 보기·폴백 깨짐 0건 확인
+3. 미해결 / 제안:
+- 없음
 ## 2026-12-09 21:43 — 난이도별 공식 풀이 기록 충돌 수정 및 수식·오답노트 HTML 이스케이프 적용
 
 [DONE]
@@ -69,3 +94,17 @@
 3. 미해결 / 제안:
 - `HIG-09[중]` 등 소수 결과 무한소수 반올림 표기 개선은 기존 별도 백로그/후속 작업으로 유지
 - 실제 브라우저에서 `index.html` 로드 후 수정된 유형 렌더링 및 선택 동작 수동 확인 권장
+## 2026-12-12 08:20 — 오답 보기 스포일러 문구 제거 및 제출 후 오개념 진단(optionReasons) 분리
+
+[DONE]
+1. 수정 파일:
+- problem-bank.js : `buildChoiceSet`, `generateProblem`, 19개 템플릿(`BAS-08`, `BAS-13`, `MID-02`, `MID-03`, `MID-09`, `HIG-05`, `HIG-08`, `LIF-01`, `LIF-02`, `LIF-04`, `LIF-05`, `LIF-07`, `LIF-08`, `LIF-09`, `LIF-10`, `LIF-11`, `LIF-12`, `LIF-13`, `LIF-14`) : 보기 내 오개념 스포일러 및 정답 단독 괄호 제거, `optionReasons` 배열 분리 반환
+- app.js : `showSolutionFeedback`, `handleCheckAnswer`, `renderHistoryView` : 제출 후 오답 선택 오개념 진단 박스(`.misconception-box`), 접이식 함정 보기 실수 안내(`.trap-details`), 오답노트 `selectedReason` 저장·표시(`escapeHtml` 적용)
+- styles.css : `.misconception-box`, `.trap-details`, `.trap-list`, `.trap-letter`, `.history-reason` : 오개념 진단 및 오답노트 스타일 추가
+2. 검증:
+- `node --check problem-bank.js && node --check app.js` → exit code 0
+- `npm test` (`node test-bank.js`) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 `node -e` 문제은행 검증 → 56유형×[하/중/상]×30회 변형 스포일러 노출 0건, 정답 단독 괄호 0건, 수정 19개 대상×200회 변형 중복 보기 0건 및 `optionReasons` 구비 100% 확인
+- 일회성 `node -e` 목 DOM/localStorage 검증 → `showSolutionFeedback`(오답/정답 분기 및 XSS 이스케이프), `practiceLog.selectedReason` 저장, `renderHistoryView`(레거시 하위 호환 및 XSS 이스케이프) 통과
+3. 미해결 / 제안:
+- 실제 브라우저에서 `index.html` 로드 후 오답 선택·해설 카드·오답노트 화면 수동 확인 권장
