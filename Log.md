@@ -54,3 +54,18 @@
 - 일회성 node -e 목 DOM/localStorage 검증 → 난이도별 독립 기록·레거시 하위 호환·연속 학습(3일) 계산·부등호 및 XSS payload 이스케이프·오답노트 재도전 난이도 복원 통과
 3. 미해결 / 제안:
 - 실제 브라우저에서 `index.html` 로드 후 난이도 전환 및 오답노트 UI 수동 확인 권장
+
+
+## 2026-12-15 08:08 — 오답노트 복습 완료(정복) 자동 추적, 3단 필터 분리 및 자력 풀이 기록 도입
+
+[DONE]
+1. 수정 파일:
+- index.html : `#view-history` 필터 바 : `전체 풀이 기록` / `미해결 오답` / `복습 완료` 3단 필터 마크업 추가
+- styles.css : `.history-item` 영역 : 복습 완료 상태 카드, 자력 풀이/힌트 참고 메타 배지 및 개별 삭제 버튼 스타일 추가
+- app.js : 상태 변수, `renderHomeView`, `handleCheckAnswer`, `renderCurriculumBankView`, `renderHistoryView`, `initEvents` : 오답 재도전 출처 추적·정답 시 자동 `resolved` 전환, `hintUsed` 기록, 3단 필터 건수 표시 및 개별 기록 삭제 구현
+2. 검증:
+- node --check app.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 node -e 목 DOM/localStorage 검증 → 레거시 로그 하위 호환, 개별 삭제, 힌트 열람 오답(`hintUsed: true`), 오답 재도전 정답 시 자동 `resolved: true` 전환 및 자력 풀이(`hintUsed: false`) 표시, 3단 필터 카운트·렌더링 확인
+3. 미해결 / 제안:
+- 실제 브라우저에서 `index.html` 로드 후 `기록·오답` 탭 3단 필터 및 재도전 복습 흐름 수동 확인 권장
