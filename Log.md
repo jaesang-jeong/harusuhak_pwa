@@ -81,6 +81,18 @@
 - 실제 브라우저에서 `index.html` 로드 후 난이도 전환 및 오답노트 UI 수동 확인 권장
 
 
+## 2026-12-14 11:20 — 월요일 기준 UTC 2주 순환 스케줄러 보정 및 시뮬레이터 상태 격리·연속 학습 한계 해제
+
+[DONE]
+1. 수정 파일:
+- problem-bank.js : generateProblem : 월요일 기준 UTC(1970-01-05) 2주 순환 주차 계산으로 일요일 주차 튐·DST 불일치 제거
+- app.js : 상태 변수, 날짜/주간 유틸, calcStreak, renderHeaderAndDevBar, renderHomeView, handleCheckAnswer, initEvents : 개발 시뮬레이터/미래 날짜 기록 격리(`isDevSimMode`, `isFutureDate`, `isSimulatorIsolated`), UTC 커서 기반 `calcStreak()` 365일 한계 해제 및 주간 키 보정
+2. 검증:
+- node --check problem-bank.js && node --check app.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 node -e 검증 → 월~일 동일 주차 연속성(MID-01~07 → 차주 MID-08~14), America/New_York vs Asia/Seoul DST 날짜 동일 출력, 400일 연속 학습 계산 및 시뮬레이터 답안 제출 시 localStorage 미기록 확인
+3. 미해결 / 제안:
+- 실제 브라우저에서 `index.html` 로드 후 `🧪 테스트` 날짜 이동 및 주간 요일 스탬프 클릭 동작 수동 확인 권장
 ## 2026-12-13 08:15 — 문제은행 수학적 오답 4개 유형 수정 및 buildChoiceSet 폴백·동치 보기 정비
 
 [DONE]

@@ -33,6 +33,7 @@
 
   // 개발/테스트용 날짜 시뮬레이션 오프셋 (기본 0 = 실제 오늘)
   let simDateObj = null; // null이면 실제 오늘 날짜 사용
+  let isDevSimMode = false; // 개발 시뮬레이터/미래 날짜 격리 여부 (실제 기록 미저장)
   let currentVariant = 0; // 0이면 오늘의 공식 문제, 1 이상이면 숫자 변형 연습 문제
   let currentDifficulty = normalizeDifficulty(localStorage.getItem('hs_difficulty')); // '하' | '중' | '상'
   let customTemplateId = null; // 교육과정 문제은행에서 특정 유형을 직접 선택한 경우
@@ -138,12 +139,18 @@
     return `${y}-${m}-${day}`;
   }
 
+  function formatUtcDateKey(utcDate) {
+    const y = utcDate.getUTCFullYear();
+    const m = String(utcDate.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(utcDate.getUTCDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
   function getMondayWeekKey(d = getActiveDate()) {
-    const copy = new Date(d.getTime());
-    copy.setHours(0, 0, 0, 0);
-    const diff = (copy.getDay() + 6) % 7; // 월=0 ... 일=6
-    copy.setDate(copy.getDate() - diff);
-    return formatDateKey(copy);
+    const utc = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const diff = (utc.getUTCDay() + 6) % 7; // 월=0 ... 일=6
+    utc.setUTCDate(utc.getUTCDate() - diff);
+    return formatUtcDateKey(utc);
   }
 
   function getDayIndexOfWeek(d = getActiveDate()) {
@@ -155,29 +162,34 @@
     return formatDateKey(simDateObj) !== formatDateKey(new Date());
   }
 
-  // 연속 학습 일수 계산 (현재 활성 날짜 기준 역산)
-  function calcStreak() {
-    let count = 0;
-    const solvedDates = getSolvedDateSet();
-    const d = getActiveDate();
-    d.setHours(0, 0, 0, 0);
+  function isFutureDate(d = getActiveDate()) {
+    return formatDateKey(d) > formatDateKey(new Date());
+  }
 
-    for (let i = 0; i < 365; i++) {
-      const k = formatDateKey(d);
-      if (solvedDates.has(k)) {
-        count++;
-      } else if (i === 0) {
-        // 오늘 아직 안 풀었더라도 어제까지 연속 기록이 있는지 확인
-        const yesterday = new Date(d.getTime());
-        yesterday.setDate(yesterday.getDate() - 1);
-        const yKey = formatDateKey(yesterday);
-        if (!solvedDates.has(yKey)) {
-          break;
-        }
-      } else {
-        break;
+  function isSimulatorIsolated() {
+    return isDevSimMode || isFutureDate();
+  }
+
+  // 연속 학습 일수 계산 (현재 활성 날짜 기준 역산, UTC 커서 사용)
+  function calcStreak() {
+    const solvedDates = getSolvedDateSet();
+    if (solvedDates.size === 0) return 0;
+
+    const active = getActiveDate();
+    const cursor = new Date(Date.UTC(active.getFullYear(), active.getMonth(), active.getDate()));
+    if (!solvedDates.has(formatUtcDateKey(cursor))) {
+      // 오늘 아직 안 풀었더라도 어제까지 연속 기록이 있는지 확인
+      cursor.setUTCDate(cursor.getUTCDate() - 1);
+      if (!solvedDates.has(formatUtcDateKey(cursor))) {
+        return 0;
       }
-      d.setDate(d.getDate() - 1);
+    }
+
+    let count = 0;
+    const maxSteps = solvedDates.size + 1;
+    while (count < maxSteps && solvedDates.has(formatUtcDateKey(cursor))) {
+      count++;
+      cursor.setUTCDate(cursor.getUTCDate() - 1);
     }
     return count;
   }
@@ -208,8 +220,11 @@
     $('date-label').textContent = dateStr;
 
     const simBadge = $('sim-indicator');
-    if (isSimulatedDate()) {
-      simBadge.textContent = `🧪 테스트 날짜: ${dKey}`;
+    if (isSimulatorIsolated()) {
+      simBadge.textContent = `🧪 테스트 날짜: ${dKey} (미저장)`;
+      simBadge.classList.add('show');
+    } else if (isSimulatedDate()) {
+      simBadge.textContent = `📅 복습 날짜: ${dKey}`;
       simBadge.classList.add('show');
     } else {
       simBadge.classList.remove('show');
@@ -255,14 +270,26 @@
       btn.title = `${DAY_NAMES[i]}요일 문제 보기`;
       btn.onclick = () => {
         // 해당 요일로 날짜 이동
-        const target = getActiveDate();
-        const currentDayIdx = getDayIndexOfWeek(target);
-        target.setDate(target.getDate() + (i - currentDayIdx));
-        simDateObj = target;
+        const base = getActiveDate();
+        const currentDayIdx = getDayIndexOfWeek(base);
+        const target = new Date(base.getFullYear(), base.getMonth(), base.getDate() + (i - currentDayIdx), 12, 0, 0);
+        const targetKey = formatDateKey(target);
+        const todayKey = formatDateKey(new Date());
+        if (targetKey === todayKey) {
+          simDateObj = null;
+          isDevSimMode = false;
+        } else {
+          simDateObj = target;
+          if (targetKey > todayKey) {
+            isDevSimMode = true;
+          }
+        }
         currentVariant = 0;
         customTemplateId = null;
         renderAll();
-        toast(`${DAY_NAMES[i]}요일 (${formatDateKey(target)}) 문제로 이동했어`);
+        toast(isSimulatorIsolated()
+          ? `${DAY_NAMES[i]}요일 (${targetKey}) 미리보기(기록 미저장)`
+          : `${DAY_NAMES[i]}요일 (${targetKey}) 문제로 이동했어`);
       };
       daysGrid.appendChild(btn);
     }
@@ -314,7 +341,7 @@
 
     // 오늘의 공식 문제인지 확인하여 기존 풀이 기록 복원
     const activeDiff = normalizeDifficulty(currentProblem.difficultyLevel || currentDifficulty);
-    const savedRecord = (currentVariant === 0 && !customTemplateId)
+    const savedRecord = (currentVariant === 0 && !customTemplateId && !isSimulatorIsolated())
       ? getSavedOfficialRecord(level, dKey, activeDiff, currentProblem)
       : null;
     selectedOption = null;
@@ -430,6 +457,16 @@
   // ---------------------------------------------------------------------------
   function handleCheckAnswer() {
     if (selectedOption === null || isAnswered) return;
+
+    const isolated = isSimulatorIsolated();
+    if (isolated) {
+      isAnswered = true;
+      showSolutionFeedback(currentProblem, selectedOption);
+      $('check-btn').disabled = true;
+      $('check-btn').textContent = '테스트 모드 확인 완료 (미저장)';
+      toast('시뮬레이터 모드에서는 실제 학습 기록에 저장되지 않아요 🧪');
+      return;
+    }
 
     const dKey = formatDateKey(getActiveDate());
     const dayIdx = getDayIndexOfWeek(getActiveDate());
@@ -932,6 +969,7 @@
     // 오늘의 공식 문제로 돌아가기 버튼 (변형 문제 풀이 중일 때)
     $('today-origin-btn').onclick = () => {
       simDateObj = null;
+      isDevSimMode = false;
       currentVariant = 0;
       customTemplateId = null;
       renderAll();
@@ -974,9 +1012,10 @@
     };
 
     $('dev-prev-day').onclick = () => {
-      const d = getActiveDate();
-      d.setDate(d.getDate() - 1);
+      const base = getActiveDate();
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() - 1, 12, 0, 0);
       simDateObj = d;
+      isDevSimMode = formatDateKey(d) !== formatDateKey(new Date());
       currentVariant = 0;
       customTemplateId = null;
       renderAll();
@@ -984,9 +1023,10 @@
     };
 
     $('dev-next-day').onclick = () => {
-      const d = getActiveDate();
-      d.setDate(d.getDate() + 1);
+      const base = getActiveDate();
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, 12, 0, 0);
       simDateObj = d;
+      isDevSimMode = formatDateKey(d) !== formatDateKey(new Date());
       currentVariant = 0;
       customTemplateId = null;
       renderAll();
@@ -995,6 +1035,7 @@
 
     $('dev-today-btn').onclick = () => {
       simDateObj = null;
+      isDevSimMode = false;
       currentVariant = 0;
       customTemplateId = null;
       renderAll();
@@ -1005,6 +1046,7 @@
       if (!e.target.value) return;
       const parts = e.target.value.split('-').map(Number);
       simDateObj = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
+      isDevSimMode = e.target.value !== formatDateKey(new Date());
       currentVariant = 0;
       customTemplateId = null;
       renderAll();
