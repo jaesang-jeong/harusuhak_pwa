@@ -34,6 +34,18 @@
         </div>
       </header>
 
+      <!-- 새 버전 PWA 업데이트 안내 배너 -->
+      <div class="update-banner" id="update-banner" role="status" aria-live="polite" hidden>
+        <div class="update-banner-text">
+          <strong>새 버전이 준비되었어요</strong>
+          <span>풀이를 마친 뒤 업데이트하면 최신 문제은행과 기능이 반영됩니다.</span>
+        </div>
+        <div class="update-banner-actions">
+          <button type="button" class="update-apply-btn" id="update-apply-btn">지금 업데이트</button>
+          <button type="button" class="update-dismiss-btn" id="update-dismiss-btn" aria-label="업데이트 안내 닫기">나중에</button>
+        </div>
+      </div>
+
       <!-- 웹브라우저 개발/테스트 환경 워크벤치 (날짜 시뮬레이터 + 변수 변형 테스트 + 모바일 프레임) -->
       <aside class="dev-workbench" id="dev-workbench" aria-label="웹브라우저 개발 테스트 도구">
         <div class="dev-header">
@@ -259,8 +271,12 @@
               <strong style="font-size:13px">오프라인 캐시 상태</strong>
               <div class="small-note" id="sw-status">확인 중…</div>
             </div>
+            <span class="net-badge" id="net-status-badge">온라인</span>
           </div>
           <div style="display:grid;gap:8px;margin-top:12px">
+            <button type="button" class="secondary-btn" id="sw-check-update-btn">
+              🔄 앱 업데이트 확인
+            </button>
             <button type="button" class="primary" id="pwa-install-btn">
               📲 모바일 홈 화면에 앱 설치 안내 / 실행
             </button>
