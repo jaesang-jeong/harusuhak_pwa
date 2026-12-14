@@ -5498,22 +5498,23 @@
         }
       }
     }
+    const normalizedDayIdx = ((Number(dayIdx) || 0) % 7 + 7) % 7;
     if (!template) {
-      // 14개 이상의 템플릿 지원: dateKey 기준 주차(weekOfYear)를 계산하여 주마다 7개씩 순환
+      // 14개 이상의 템플릿 지원: 월요일 기준 UTC 주차로 일요일 주차 튐 및 DST 오차 방지
       let weekOffset = 0;
       if (pack.templates.length > 7 && dateKey) {
-        const parts = dateKey.split('-').map(Number);
-        if (parts.length === 3) {
-          const d = new Date(parts[0], parts[1] - 1, parts[2]);
-          const startOfYear = new Date(parts[0], 0, 1);
-          const pastDays = Math.floor((d - startOfYear) / 86400000);
-          const weekNum = Math.floor((pastDays + startOfYear.getDay()) / 7);
+        const parts = String(dateKey).split('-').map(Number);
+        if (parts.length === 3 && parts.every(Number.isFinite)) {
+          const targetUtc = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+          const epochMondayUtc = Date.UTC(1970, 0, 5); // 1970-01-05 (월요일)
+          const daysSinceEpochMonday = Math.floor((targetUtc - epochMondayUtc) / 86400000);
+          const weekNum = Math.floor(daysSinceEpochMonday / 7);
           const cycleWeeks = Math.ceil(pack.templates.length / 7);
-          weekOffset = (weekNum % cycleWeeks) * 7;
+          weekOffset = (((weekNum % cycleWeeks) + cycleWeeks) % cycleWeeks) * 7;
         }
       }
-      const rawIdx = (weekOffset + (dayIdx % 7)) % pack.templates.length;
-      template = pack.templates[rawIdx] || pack.templates[dayIdx % pack.templates.length];
+      const rawIdx = (weekOffset + normalizedDayIdx) % pack.templates.length;
+      template = pack.templates[rawIdx] || pack.templates[normalizedDayIdx % pack.templates.length];
     }
 
     let diffKey = '중';
