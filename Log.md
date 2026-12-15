@@ -54,3 +54,18 @@
 - 일회성 node -e 목 DOM/localStorage 검증 → 난이도별 독립 기록·레거시 하위 호환·연속 학습(3일) 계산·부등호 및 XSS payload 이스케이프·오답노트 재도전 난이도 복원 통과
 3. 미해결 / 제안:
 - 실제 브라우저에서 `index.html` 로드 후 난이도 전환 및 오답노트 UI 수동 확인 권장
+
+
+## 2026-12-16 08:08 — 시스템 연동 다크/라이트 테마 및 시맨틱 컬러 토큰 도입
+
+[DONE]
+1. 수정 파일:
+- index.html : `<head>` 메타, `.week-card`, `#view-settings` : `color-scheme`/`#theme-color-meta` 메타 보강, 화면 테마 선택 카드(`#theme-select`) 추가 및 인라인 색상 클래스(`hero-eyebrow`, `danger-btn`) 치환
+- styles.css : `:root`, 다크 테마 토큰, 각 컴포넌트 색상 규칙 : 라이트/다크 시맨틱 컬러 토큰 체계 및 `@media (prefers-color-scheme: dark)`·`:root[data-theme]` 연동 도입, 컴포넌트 하드코딩 색상 토큰화
+- app.js : 테마 상태/적용 함수, `renderHomeView`, `showSolutionFeedback`, `renderSettingsView`, `initEvents` : `hs_theme` 저장·시스템 다크모드 연동·`theme-color` 동기화 및 인라인 색상 클래스화
+2. 검증:
+- node --check app.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 node -e 검증 → `styles.css` 중괄호 균형(160/160)·다크 토큰·라이트 전용 하드코딩 제거 확인, 목 DOM에서 `system`→`dark`→`light` 테마 전환 시 `data-theme`, `hs_theme`, `#theme-color-meta`, `#variant-tag` 클래스 정상 동작 확인
+3. 미해결 / 제안:
+- 실제 브라우저에서 `index.html` 로드 후 다크/라이트/시스템 테마 전환 및 PWA 상태바 색상 반영 수동 확인 권장
