@@ -94,6 +94,77 @@
     return (coef < 0 ? ' − ' : ' + ') + numStr + variable;
   }
 
+  function getBatchimInfo(value) {
+    const cleaned = String(value ?? '').trim().replace(/[)\]}"'\s]+$/g, '');
+    if (!cleaned) return { hasBatchim: false, isRieul: false };
+    if (/%p?$/.test(cleaned)) return { hasBatchim: false, isRieul: false };
+    if (/\^[0-9a-zA-Z]+$/.test(cleaned)) return { hasBatchim: true, isRieul: false };
+
+    const fracMatch = cleaned.match(/(\d+)\s*\/\s*\d+$/);
+    if (fracMatch) {
+      const lastNumDigit = fracMatch[1].slice(-1);
+      return {
+        hasBatchim: '013678'.includes(lastNumDigit),
+        isRieul: '178'.includes(lastNumDigit)
+      };
+    }
+
+    const unitBatchimMap = {
+      kg: { hasBatchim: true, isRieul: false },
+      mg: { hasBatchim: true, isRieul: false },
+      g: { hasBatchim: true, isRieul: false },
+      km: { hasBatchim: false, isRieul: false },
+      cm: { hasBatchim: false, isRieul: false },
+      mm: { hasBatchim: false, isRieul: false },
+      ml: { hasBatchim: false, isRieul: false },
+      m: { hasBatchim: false, isRieul: false },
+      L: { hasBatchim: false, isRieul: false },
+      W: { hasBatchim: false, isRieul: false },
+      MB: { hasBatchim: false, isRieul: false },
+      GB: { hasBatchim: false, isRieul: false },
+      KB: { hasBatchim: false, isRieul: false }
+    };
+    const unitMatch = cleaned.match(/(kg|mg|km|cm|mm|ml|MB|GB|KB|[gmLW])$/);
+    if (unitMatch && unitBatchimMap[unitMatch[1]]) {
+      return unitBatchimMap[unitMatch[1]];
+    }
+
+    const lastChar = cleaned.slice(-1);
+    if (/[0-9]/.test(lastChar)) {
+      return {
+        hasBatchim: '013678'.includes(lastChar),
+        isRieul: '178'.includes(lastChar)
+      };
+    }
+    const code = lastChar.charCodeAt(0);
+    if (code >= 0xAC00 && code <= 0xD7A3) {
+      const jong = (code - 0xAC00) % 28;
+      return { hasBatchim: jong !== 0, isRieul: jong === 8 };
+    }
+    if (/[²³]/.test(lastChar)) return { hasBatchim: true, isRieul: false };
+    if (/[lmnrLMNR]/.test(lastChar)) {
+      return { hasBatchim: true, isRieul: /[lrLR]/.test(lastChar) };
+    }
+    return { hasBatchim: false, isRieul: false };
+  }
+
+  function josa(value, pair) {
+    const str = String(value ?? '');
+    const { hasBatchim, isRieul } = getBatchimInfo(str);
+    if (pair === '으로/로' || pair === '로/으로') {
+      return str + (hasBatchim && !isRieul ? '으로' : '로');
+    }
+    if (pair === '와/과' || pair === '과/와') {
+      return str + (hasBatchim ? '과' : '와');
+    }
+    const [withB, withoutB] = pair.split('/');
+    return str + (hasBatchim ? withB : withoutB);
+  }
+
+  function mixedFrac(whole, num, den) {
+    return `${josa(whole, '와/과')} ${num}/${den}`;
+  }
+
   function buildChoiceSet(rng, correct, distractors, fallbackGenerator) {
     const correctStr = String(correct);
     const unique = [correctStr];
@@ -157,7 +228,7 @@
           id: 'BAS-01',
           dayIndex: 0,
           unit: '초5-1 · 약분과 통분',
-          standardCode: '[5수01-04]',
+          standardCode: '[6수01-04]',
           standardName: '분모가 다른 분수의 크기를 비교할 수 있다.',
           sourceRef: '초등 수학 5-1 교과서 4단원 (약분과 통분)',
           difficulty: '★☆☆ 기초',
@@ -192,11 +263,11 @@
                 variablesInfo: { 분수1: f1, 분수2: f2, 공통분모: d },
                 options,
                 answerIndex,
-                hint: `분모 ${d}는 ${b}의 배수이므로, ${f1}의 분모와 분자에 각각 ${d / b}를 곱해 통분해 보세요.`,
+                hint: `분모 ${josa(d, '은/는')} ${b}의 배수이므로, ${f1}의 분모와 분자에 각각 ${josa(d / b, '을/를')} 곱해 통분해 보세요.`,
                 steps: [
-                  `분모 ${b}와 ${d}에서 ${d}는 ${b}의 배수입니다.`,
+                  `분모 ${josa(b, '와/과')} ${d}에서 ${josa(d, '은/는')} ${b}의 배수입니다.`,
                   `${f1} = (${a}×${d / b})/(${b}×${d / b}) = ${na}/${d}입니다.`,
-                  `${na}/${d}와 ${nc}/${d}의 분자를 비교하면 ${na} ${na > nc ? '>' : '<'} ${nc}이므로 ${bigger}가 ${diffVal}/${d}만큼 더 큽니다.`
+                  `${josa(`${na}/${d}`, '와/과')} ${nc}/${d}의 분자를 비교하면 ${na} ${na > nc ? '>' : '<'} ${nc}이므로 ${bigger}가 ${diffVal}/${d}만큼 더 큽니다.`
                 ]
               };
             }
@@ -228,9 +299,9 @@
                 variablesInfo: { 세분수: shuffledFracs.map(f => f.str).join(', '), 공통분모: commDen },
                 options,
                 answerIndex,
-                hint: `세 분모의 최소공배수인 ${commDen}(으)로 모두 통분하여 분자의 크기를 비교해 보세요.`,
+                hint: `세 분모의 최소공배수인 ${josa(commDen, '으로/로')} 모두 통분하여 분자의 크기를 비교해 보세요.`,
                 steps: [
-                  `세 분모의 최소공배수인 ${commDen}(으)로 세 분수를 각각 통분합니다.`,
+                  `세 분모의 최소공배수인 ${josa(commDen, '으로/로')} 세 분수를 각각 통분합니다.`,
                   `${stepInfo} 입니다.`,
                   `분자의 크기를 비교하면 작은 것부터 순서대로 ${correct} 입니다.`
                 ]
@@ -264,13 +335,13 @@
 
             return {
               difficulty: '★★☆ 표준 (중)',
-              question: `두 분수 ${f1}와 ${f2}의 크기를 비교한 설명으로 옳은 것은?`,
+              question: `두 분수 ${josa(f1, '와/과')} ${f2}의 크기를 비교한 설명으로 옳은 것은?`,
               variablesInfo: { 분수1: f1, 분수2: f2, 공통분모: common },
               options,
               answerIndex,
-              hint: `두 분모 ${b}와 ${d}의 최소공배수인 ${common}(으)로 통분해 보세요.`,
+              hint: `두 분모 ${josa(b, '와/과')} ${d}의 최소공배수인 ${josa(common, '으로/로')} 통분해 보세요.`,
               steps: [
-                `두 분모 ${b}와 ${d}의 최소공배수는 ${common}입니다.`,
+                `두 분모 ${josa(b, '와/과')} ${d}의 최소공배수는 ${common}입니다.`,
                 `${f1} = (${a}×${common / b})/(${b}×${common / b}) = ${na}/${common}이고, ${f2} = (${c}×${common / d})/(${d}×${common / d}) = ${nc}/${common}입니다.`,
                 `분자를 비교하면 ${na} ${na > nc ? '>' : '<'} ${nc}이므로, ${bigger}가 ${diffVal}/${common}만큼 더 큽니다.`
               ]
@@ -281,7 +352,7 @@
           id: 'BAS-02',
           dayIndex: 1,
           unit: '초5-1 · 약수와 배수',
-          standardCode: '[5수01-02]',
+          standardCode: '[6수01-02]',
           standardName: '최대공약수와 최소공배수의 의미를 알고 이를 구할 수 있다.',
           sourceRef: '초등 수학 5-1 교과서 2단원 (약수와 배수 실생활 활용)',
           difficulty: '★★☆ 표준',
@@ -302,14 +373,14 @@
               return {
                 difficulty: '★☆☆ 기초 (하)',
                 sourceRef: '초등 수학 5-1 교과서 2단원 (최대공약수 구하기)',
-                question: `두 자연수 ${numA}와(과) ${numB}의 최대공약수를 구하시오.`,
+                question: `두 자연수 ${josa(numA, '와/과')} ${numB}의 최대공약수를 구하시오.`,
                 variablesInfo: { 첫째수: numA, 둘째수: numB },
                 options,
                 answerIndex,
                 hint: `두 수를 공약수로 동시에 나누어 떨어지지 않을 때까지 나누어 보세요.`,
                 steps: [
                   `${numA} = ${g} × ${m1}, ${numB} = ${g} × ${m2} 입니다.`,
-                  `${m1}와(과) ${m2}는 서로소이므로 두 수의 최대공약수는 ${g}입니다.`
+                  `${josa(m1, '와/과')} ${josa(m2, '은/는')} 서로소이므로 두 수의 최대공약수는 ${g}입니다.`
                 ]
               };
             }
@@ -332,7 +403,7 @@
               return {
                 difficulty: '★★★ 심화·기출 (상)',
                 sourceRef: '초등 5-1 쎈수학 C단계 / 일품 (나머지가 생기는 최대공약수 응용)',
-                question: `어떤 자연수로 ${N1}을(를) 나누면 ${r1}이(가) 남고, ${N2}을(를) 나누면 ${r2}이(가) 남는다고 합니다. 이러한 자연수 중 가장 큰 수는 얼마인가요?`,
+                question: `어떤 자연수로 ${josa(N1, '을/를')} 나누면 ${josa(r1, '이/가')} 남고, ${josa(N2, '을/를')} 나누면 ${josa(r2, '이/가')} 남는다고 합니다. 이러한 자연수 중 가장 큰 수는 얼마인가요?`,
                 variablesInfo: { 수1: N1, 나머지1: r1, 수2: N2, 나머지2: r2, 구하는수: g },
                 options,
                 answerIndex,
@@ -340,7 +411,7 @@
                 steps: [
                   `어떤 자연수로 나누어떨어지게 하려면 남은 나머지를 빼주어야 합니다.`,
                   `${N1} − ${r1} = ${N1 - r1},  ${N2} − ${r2} = ${N2 - r2} 입니다.`,
-                  `따라서 구하는 가장 큰 수는 ${N1 - r1}과(와) ${N2 - r2}의 최대공약수입니다.`,
+                  `따라서 구하는 가장 큰 수는 ${josa(N1 - r1, '와/과')} ${N2 - r2}의 최대공약수입니다.`,
                   `${N1 - r1} = ${g} × ${m1}, ${N2 - r2} = ${g} × ${m2} (단, ${g} > 나머지 ${Math.max(r1, r2)}) 이므로 가장 큰 자연수는 ${g}입니다.`
                 ]
               };
@@ -371,10 +442,10 @@
               variablesInfo: { [items[0]]: itemA, [items[1]]: itemB, 최대공약수: g },
               options,
               answerIndex,
-              hint: `${itemA}과 ${itemB}을 동시에 나누어떨어지게 하는 가장 큰 수(최대공약수)를 구해 보세요.`,
+              hint: `${josa(itemA, '와/과')} ${josa(itemB, '을/를')} 동시에 나누어떨어지게 하는 가장 큰 수(최대공약수)를 구해 보세요.`,
               steps: [
-                `남김없이 최대한 많은 학생에게 똑같이 나누어 주어야 하므로 ${itemA}과 ${itemB}의 최대공약수를 구합니다.`,
-                `${itemA} = ${g} × ${m1}, ${itemB} = ${g} × ${m2} (${m1}, ${m2}는 서로소)이므로 최대공약수는 ${g}입니다.`,
+                `남김없이 최대한 많은 학생에게 똑같이 나누어 주어야 하므로 ${josa(itemA, '와/과')} ${itemB}의 최대공약수를 구합니다.`,
+                `${itemA} = ${g} × ${m1}, ${itemB} = ${g} × ${m2} (${m1}, ${josa(m2, '은/는')} 서로소)이므로 최대공약수는 ${g}입니다.`,
                 `따라서 최대 ${g}명에게 나누어 줄 수 있고, 한 명당 ${items[0]} ${itemA}÷${g}=${m1}${items[2]}, ${items[1]} ${itemB}÷${g}=${m2}${items[3]}씩 받습니다.`
               ]
             };
@@ -384,7 +455,7 @@
           id: 'BAS-03',
           dayIndex: 2,
           unit: '초5-1 · 분수의 덧셈과 뺄셈',
-          standardCode: '[5수01-05]',
+          standardCode: '[6수01-05]',
           standardName: '분모가 다른 분수의 덧셈과 뺄셈의 계산 원리를 이해하고 그 계산을 할 수 있다.',
           sourceRef: '초등 수학 5-1 교과서 5단원 (분수의 덧셈과 뺄셈)',
           difficulty: '★★☆ 표준',
@@ -411,7 +482,7 @@
                 answerIndex,
                 hint: `분모가 같을 때는 분모는 그대로 두고 분자끼리만 더합니다.`,
                 steps: [
-                  `분모가 ${b}(으)로 같으므로 분자끼리 더하면 (${a} + ${c})/${b} = ${num}/${b} 입니다.`,
+                  `분모가 ${josa(b, '으로/로')} 같으므로 분자끼리 더하면 (${a} + ${c})/${b} = ${num}/${b} 입니다.`,
                   `기약분수로 약분하면 ${correct} 입니다.`
                 ]
               };
@@ -434,25 +505,25 @@
               const g = gcd(numAns, den);
               const rNum = numAns / g;
               const rDen = den / g;
-              const correct = `${wAns}와 ${rNum}/${rDen}`;
+              const correct = mixedFrac(wAns, rNum, rDen);
               const distractors = [
-                `${w1 - w2}와 ${Math.abs(na - nc)}/${den}`,
-                `${wAns}와 ${rNum + 1}/${rDen}`,
-                `${wAns + 1}와 ${rNum}/${rDen}`
+                mixedFrac(w1 - w2, Math.abs(na - nc), den),
+                mixedFrac(wAns, rNum + 1, rDen),
+                mixedFrac(wAns + 1, rNum, rDen)
               ];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★★★ 심화·기출 (상)',
                 sourceRef: '초등 5-1 최상위수학 / 디딤돌 심화 (받아내림이 있는 대분수의 뺄셈)',
-                question: `다음 대분수의 뺄셈을 계산한 결과는? [ ${w1}과 ${a}/${b} − ${w2}과 ${c}/${d} ]`,
-                variablesInfo: { 첫째대분수: `${w1}과 ${a}/${b}`, 둘째대분수: `${w2}과 ${c}/${d}` },
+                question: `다음 대분수의 뺄셈을 계산한 결과는? [ ${mixedFrac(w1, a, b)} − ${mixedFrac(w2, c, d)} ]`,
+                variablesInfo: { 첫째대분수: mixedFrac(w1, a, b), 둘째대분수: mixedFrac(w2, c, d) },
                 options,
                 answerIndex,
                 hint: `통분한 후 분수 부분끼리 뺄 수 없으므로 자연수 부분에서 1을 받아내려 가분수로 바꾼 뒤 빼 보세요.`,
                 steps: [
-                  `두 분수를 통분하면 ${w1}과 ${na}/${den} − ${w2}과 ${nc}/${den} 입니다.`,
-                  `${na} < ${nc}이므로 자연수에서 1을 받아내리면 ${w1 - 1}과 ${den + na}/${den} − ${w2}과 ${nc}/${den} 입니다.`,
-                  `자연수는 자연수끼리, 분수는 분수끼리 빼면 (${w1 - 1} − ${w2}) + (${den + na - nc})/${den} = ${wAns}와 ${rNum}/${rDen} 입니다.`
+                  `두 분수를 통분하면 ${mixedFrac(w1, na, den)} − ${mixedFrac(w2, nc, den)} 입니다.`,
+                  `${na} < ${nc}이므로 자연수에서 1을 받아내리면 ${mixedFrac(w1 - 1, den + na, den)} − ${mixedFrac(w2, nc, den)} 입니다.`,
+                  `자연수는 자연수끼리, 분수는 분수끼리 빼면 (${w1 - 1} − ${w2}) + (${den + na - nc})/${den} = ${mixedFrac(wAns, rNum, rDen)} 입니다.`
                 ]
               };
             }
@@ -471,7 +542,7 @@
               if (n >= m) {
                 const whole = Math.floor(n / m);
                 const rem = n % m;
-                return rem === 0 ? `${whole}` : `${whole}과 ${rem}/${m} (${n}/${m})`;
+                return rem === 0 ? `${whole}` : `${mixedFrac(whole, rem, m)} (${n}/${m})`;
               }
               return `${n}/${m}`;
             }
@@ -488,9 +559,9 @@
               variablesInfo: { 첫째분수: `${a}/${b}`, 둘째분수: `${c}/${d}` },
               options,
               answerIndex,
-              hint: `분모끼리 직접 더하면 안 돼요! 두 분모 ${b}와 ${d}의 최소공배수 ${den}(으)로 통분한 뒤 분자끼리 더해 보세요.`,
+              hint: `분모끼리 직접 더하면 안 돼요! 두 분모 ${josa(b, '와/과')} ${d}의 최소공배수 ${josa(den, '으로/로')} 통분한 뒤 분자끼리 더해 보세요.`,
               steps: [
-                `분모 ${b}와 ${d}의 최소공배수는 ${den}입니다.`,
+                `분모 ${josa(b, '와/과')} ${d}의 최소공배수는 ${den}입니다.`,
                 `${a}/${b} = ${a * (den / b)}/${den}, ${c}/${d} = ${c * (den / d)}/${den}로 통분합니다.`,
                 `두 분수를 더하면 (${a * (den / b)} + ${c * (den / d)})/${den} = ${num}/${den}이며, 기약분수로 정리하면 ${correct}입니다.`
               ]
@@ -518,7 +589,7 @@
               return {
                 difficulty: '★☆☆ 기초 (하)',
                 sourceRef: '초등 수학 6-1 교과서 4단원 (비율과 백분율)',
-                question: `비율 ${num}/${den}을(를) 백분율(%)로 나타낸 것은?`,
+                question: `비율 ${josa(`${num}/${den}`, '을/를')} 백분율(%)로 나타낸 것은?`,
                 variablesInfo: { 분수: `${num}/${den}`, 백분율: `${pct}%` },
                 options,
                 answerIndex,
@@ -586,7 +657,7 @@
           id: 'BAS-05',
           dayIndex: 4,
           unit: '초5-1 · 다각형의 둘레와 넓이',
-          standardCode: '[5수03-06]',
+          standardCode: '[6수03-06]',
           standardName: '평행사변형, 삼각형, 사다리꼴, 마름모의 넓이를 구할 수 있다.',
           sourceRef: '초등 수학 5-1 교과서 6단원 (다각형의 둘레와 넓이)',
           difficulty: '★★☆ 표준',
@@ -636,7 +707,7 @@
                 steps: [
                   `사다리꼴의 넓이 공식: (윗변 + 아랫변) × 높이 ÷ 2 = ${area} cm²`,
                   `양변에 2를 곱하면 (${top} + 아랫변) × ${h} = ${area * 2}`,
-                  `양변을 ${h}(으)로 나누면 ${top} + 아랫변 = ${area * 2 / h}`,
+                  `양변을 ${josa(h, '으로/로')} 나누면 ${top} + 아랫변 = ${area * 2 / h}`,
                   `따라서 아랫변의 길이는 ${area * 2 / h} − ${top} = ${bot} cm입니다.`
                 ]
               };
@@ -767,7 +838,7 @@
               hint: `비의 전항과 후항의 합은 ${r1} + ${r2} = ${sumR}입니다. 전체 ${total}개 중 ${targetRatio}/${sumR}만큼을 계산해 보세요.`,
               steps: [
                 `전체를 나누는 비의 합은 ${r1} + ${r2} = ${sumR}입니다.`,
-                `${askLarger ? '더 많이' : '더 적게'} 가지는 쪽은 전체의 ${targetRatio}/${sumR}를 차지합니다.`,
+                `${askLarger ? '더 많이' : '더 적게'} 가지는 쪽은 전체의 ${josa(`${targetRatio}/${sumR}`, '을/를')} 차지합니다.`,
                 `따라서 ${total} × (${targetRatio}/${sumR}) = ${ans}개입니다.`
               ]
             };
@@ -777,7 +848,7 @@
           id: 'BAS-07',
           dayIndex: 6,
           unit: '초5-2 · 평균과 가능성',
-          standardCode: '[5수05-01]',
+          standardCode: '[6수05-01]',
           standardName: '평균의 의미를 알고, 주어진 자료의 평균을 구할 수 있다.',
           sourceRef: '초등 수학 5-2 교과서 6단원 (평균과 가능성) 역산 유형',
           difficulty: '★★★ 실력',
@@ -916,13 +987,13 @@
               return {
                 difficulty: '★★★ 심화·기출 (상)',
                 sourceRef: '초등 6-1 최상위수학 (대분수 나눗셈 실생활 역산)',
-                question: `어떤 자동차가 휘발유 ${w}와 ${n}/${d} L로 ${wDist} km를 달렸습니다. 이 자동차는 휘발유 1 L로 몇 km를 달릴 수 있나요?`,
-                variablesInfo: { 거리: `${wDist}km`, 휘발유: `${w}와 ${n}/${d}L`, 연비: `${kmPerLiter}km/L` },
+                question: `어떤 자동차가 휘발유 ${mixedFrac(w, n, d)} L로 ${wDist} km를 달렸습니다. 이 자동차는 휘발유 1 L로 몇 km를 달릴 수 있나요?`,
+                variablesInfo: { 거리: `${wDist}km`, 휘발유: `${mixedFrac(w, n, d)}L`, 연비: `${kmPerLiter}km/L` },
                 options,
                 answerIndex,
                 hint: `1 L당 달릴 수 있는 거리는 (전체 달린 거리) ÷ (사용한 휘발유 양)으로 계산합니다.`,
                 steps: [
-                  `${w}와 ${n}/${d}를 가분수로 고치면 ${w * d + n}/${d} L 입니다.`,
+                  `${josa(mixedFrac(w, n, d), '을/를')} 가분수로 고치면 ${w * d + n}/${d} L 입니다.`,
                   `1 L당 거리는 ${wDist} ÷ (${w * d + n}/${d}) = ${wDist} × (${d}/${w * d + n}) 입니다.`,
                   `계산하면 ${correct} 입니다.`
                 ]
@@ -937,12 +1008,12 @@
             const redFrac = g > 1 ? `${totalLit / g}/${bottles / g}` : fracStr;
             const whole = Math.floor(totalLit / bottles);
             const rem = totalLit % bottles;
-            const mixedStr = rem === 0 ? `${whole}L` : `${whole}과 ${rem / g}/${bottles / g}L`;
+            const mixedStr = rem === 0 ? `${whole}L` : `${mixedFrac(whole, rem / g, bottles / g)}L`;
 
             const correct = `${mixedStr} (${redFrac}L)`;
             const distractors = [
               `${bottles / g}/${totalLit / g}L`,
-              `${whole}과 ${(rem + 1) % bottles}/${bottles}L`,
+              `${mixedFrac(whole, (rem + 1) % bottles, bottles)}L`,
               `${whole + 1}L`
             ];
             const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
@@ -1224,7 +1295,7 @@
           id: 'BAS-12',
           dayIndex: 11,
           unit: '초5-1 · 다각형의 둘레와 넓이 (마름모)',
-          standardCode: '[5수03-05]',
+          standardCode: '[6수03-05]',
           standardName: '마름모의 넓이를 구하는 방법을 이해하고 이를 구할 수 있다.',
           sourceRef: '초등 수학 5-1 교과서 6단원 (마름모의 넓이)',
           difficulty: '★☆☆ 기초',
@@ -1268,7 +1339,7 @@
                 variablesInfo: { 넓이: area, 대각선1: d1, 대각선2: d2 },
                 options,
                 answerIndex,
-                hint: `마름모 넓이 공식 (대각선1 × 대각선2 ÷ 2 = 넓이)에서 양변에 2를 곱하고 ${d1}(으)로 나누어 보세요.`,
+                hint: `마름모 넓이 공식 (대각선1 × 대각선2 ÷ 2 = 넓이)에서 양변에 2를 곱하고 ${josa(d1, '으로/로')} 나누어 보세요.`,
                 steps: [
                   `마름모의 넓이 = ${d1} × (다른 대각선) ÷ 2 = ${area} cm²`,
                   `${d1} × (다른 대각선) = ${area * 2}`,
@@ -1308,7 +1379,7 @@
           id: 'BAS-13',
           dayIndex: 12,
           unit: '초5-2 · 규칙과 대응',
-          standardCode: '[5수02-02]',
+          standardCode: '[6수02-02]',
           standardName: '두 양 사이의 대응 관계를 표와 식으로 나타낼 수 있다.',
           sourceRef: '초등 수학 5-2 교과서 3단원 (규칙과 대응)',
           difficulty: '★★☆ 표준',
@@ -1380,7 +1451,7 @@
 
             return {
               difficulty: '★★☆ 표준 (중)',
-              question: `성냥개비로 한 변씩 겹치게 하여 ${shape.name}을 가로로 ${n}개 이어 붙이려고 합니다. 필요한 성냥개비는 총 몇 개이며, 도형의 수(□)와 성냥개비 수(○) 사이의 대응 관계식으로 옳은 것은?`,
+              question: `성냥개비로 한 변씩 겹치게 하여 ${josa(shape.name, '을/를')} 가로로 ${n}개 이어 붙이려고 합니다. 필요한 성냥개비는 총 몇 개이며, 도형의 수(□)와 성냥개비 수(○) 사이의 대응 관계식으로 옳은 것은?`,
               variablesInfo: { 도형: shape.name, 도형개수: n, 필요한성냥개비: totalMatches },
               options,
               answerIndex,
@@ -1525,10 +1596,10 @@
                 variablesInfo: { 일차항: `${a}x`, 상수: b, 우변: c, 해: x },
                 options,
                 answerIndex,
-                hint: `상수항 ${b}을 우변으로 이항한 뒤 양변을 x의 계수인 ${a}(으)로 나누어 보세요.`,
+                hint: `상수항 ${josa(b, '을/를')} 우변으로 이항한 뒤 양변을 x의 계수인 ${josa(a, '으로/로')} 나누어 보세요.`,
                 steps: [
-                  `상수항 ${b}을 우변으로 이항하면 ${a}x = ${c} − ${b} = ${c - b} 입니다.`,
-                  `양변을 ${a}(으)로 나누면 x = ${c - b} ÷ ${a} = ${x} 입니다.`
+                  `상수항 ${josa(b, '을/를')} 우변으로 이항하면 ${a}x = ${c} − ${b} = ${c - b} 입니다.`,
+                  `양변을 ${josa(a, '으로/로')} 나누면 x = ${c - b} ÷ ${a} = ${x} 입니다.`
                 ]
               };
             }
@@ -1586,11 +1657,11 @@
               variablesInfo: { 계수a: a, 상수b: b, 우변일차항계수: c, 해x: x },
               options,
               answerIndex,
-              hint: `좌변에 분배법칙을 적용할 때 ${a}를 x와 ${b} 모두에 곱해야 합니다!`,
+              hint: `좌변에 분배법칙을 적용할 때 ${josa(a, '을/를')} x와 ${b} 모두에 곱해야 합니다!`,
               steps: [
                 `분배법칙을 이용하여 좌변의 괄호를 풀면 ${a}x ${a * b >= 0 ? '+ ' + (a * b) : '− ' + Math.abs(a * b)} = ${cStr}${dStr} 입니다.`,
                 `미지수 x가 있는 항을 좌변으로, 상수항을 우변으로 이항하면 (${a} − ${c})x = ${d} − (${a * b}) 입니다.`,
-                `정리하면 ${a - c}x = ${d - a * b} 이므로 양변을 ${a - c}(으)로 나누면 x = ${x} 입니다.`
+                `정리하면 ${a - c}x = ${d - a * b} 이므로 양변을 ${josa(a - c, '으로/로')} 나누면 x = ${x} 입니다.`
               ]
             };
           }
@@ -1616,14 +1687,14 @@
               return {
                 difficulty: '★☆☆ 기초 (하)',
                 sourceRef: '중학교 수학 1 교과서 1단원 (소인수분해 기본)',
-                question: `자연수 ${num}을(를) 바르게 소인수분해한 것은?`,
+                question: `자연수 ${josa(num, '을/를')} 바르게 소인수분해한 것은?`,
                 variablesInfo: { 자연수: num, 소인수분해: correct },
                 options,
                 answerIndex,
                 hint: `소수 2, 3, 5, 7로 나누어 떨어지지 않을 때까지 차례대로 나누어 보세요.`,
                 steps: [
-                  `${num}을 가장 작은 소수인 ${p1}(으)로 나누면 몫은 ${num / p1}입니다.`,
-                  `${num / p1}을 다시 ${p1}(으)로 나누면 몫은 ${p2}입니다.`,
+                  `${josa(num, '을/를')} 가장 작은 소수인 ${josa(p1, '으로/로')} 나누면 몫은 ${num / p1}입니다.`,
+                  `${josa(num / p1, '을/를')} 다시 ${josa(p1, '으로/로')} 나누면 몫은 ${p2}입니다.`,
                   `따라서 ${num} = ${p1} × ${p1} × ${p2} = ${correct} 입니다.`
                 ]
               };
@@ -1652,7 +1723,7 @@
                 answerIndex,
                 hint: `어떤 자연수의 제곱이 되려면 소인수분해했을 때 모든 소인수의 지수가 '짝수'이어야 합니다.`,
                 steps: [
-                  `${N}을 소인수분해하면 소인수의 지수 중 홀수인 소인수를 찾습니다.`,
+                  `${josa(N, '을/를')} 소인수분해하면 소인수의 지수 중 홀수인 소인수를 찾습니다.`,
                   `지수가 홀수인 소인수는 ${pA > 1 ? '2' : ''}${pA > 1 && pB > 1 ? ', ' : ''}${pB > 1 ? '3' : ''}입니다.`,
                   `모든 지수를 짝수로 만들어 주기 위해 곱해야 하는 가장 작은 자연수는 k = ${minK}입니다.`
                 ]
@@ -1682,7 +1753,7 @@
               answerIndex,
               hint: `어떤 자연수가 a^m × b^n으로 소인수분해될 때, 약수의 총개수는 (m + 1) × (n + 1)개입니다.`,
               steps: [
-                `${num}을 소인수분해하면 ${p1}^${e1} × ${p2}^${e2} 입니다.`,
+                `${josa(num, '을/를')} 소인수분해하면 ${p1}^${e1} × ${p2}^${e2} 입니다.`,
                 `약수의 개수는 각 소인수의 지수에 1을 더한 뒤 곱하여 구합니다.`,
                 `따라서 약수의 총개수는 (${e1} + 1) × (${e2} + 1) = ${e1 + 1} × ${e2 + 1} = ${divisorCount}개입니다.`
               ]
@@ -1900,7 +1971,7 @@
                 steps: [
                   `두 식을 변끼리 더하면 (x + y) + (x − y) = 2x = ${s1 + s2} 입니다.`,
                   `양변을 2로 나누면 x = ${x} 입니다.`,
-                  `x = ${x}를 첫 번째 식에 대입하면 ${x} + y = ${s1} 이므로 y = ${y} 입니다.`
+                  `${josa(`x = ${x}`, '을/를')} 첫 번째 식에 대입하면 ${x} + y = ${s1} 이므로 y = ${y} 입니다.`
                 ]
               };
             }
@@ -1960,7 +2031,7 @@
               hint: `가감법을 사용하여 한 미지수의 계수를 맞춘 뒤 두 식을 빼서 한 문자를 소거해 보세요.`,
               steps: [
                 `계수를 맞추어 가감법을 적용하면 한 문자가 소거되어 일차방정식이 됩니다.`,
-                `방정식을 풀면 x = ${x}를 얻고, 이를 원래 식에 대입하면 y = ${y}를 얻습니다.`,
+                `방정식을 풀면 ${josa(`x = ${x}`, '을/를')} 얻고, 이를 원래 식에 대입하면 ${josa(`y = ${y}`, '을/를')} 얻습니다.`,
                 `따라서 해는 x = ${x}, y = ${y} 입니다.`
               ]
             };
@@ -2048,7 +2119,7 @@
                 variablesInfo: { 밑변: `${a}cm`, 높이: `${b}cm`, 빗변: `${c}cm` },
                 options,
                 answerIndex,
-                hint: `피타고라스 정리 a² + b² = c² 에 ${a}과 ${b}를 대입해 보세요.`,
+                hint: `피타고라스 정리 a² + b² = c² 에 ${josa(a, '와/과')} ${josa(b, '을/를')} 대입해 보세요.`,
                 steps: [
                   `빗변의 길이를 c cm라 하면 c² = ${a}² + ${b}² = ${a * a} + ${b * b} = ${c * c} 입니다.`,
                   `c > 0이므로 c = ${c}(cm)입니다.`
@@ -2284,7 +2355,7 @@
                 answerIndex,
                 hint: `부등식의 양변을 음수로 나누면 부등호의 방향이 반대로 바뀝니다!`,
                 steps: [
-                  `양변을 x의 계수인 ${a}(으)로 나눕니다.`,
+                  `양변을 x의 계수인 ${josa(a, '으로/로')} 나눕니다.`,
                   `음수로 나누었으므로 부등호 방향이 > 에서 < 로 바뀝니다.`,
                   `따라서 x < ${b} ÷ (${a}) = ${ans} 입니다.`
                 ]
@@ -2309,10 +2380,10 @@
                 variablesInfo: { 자연수해개수: count, 범위: correct },
                 options,
                 answerIndex,
-                hint: `수직선 위에 1, 2, ..., ${count}, ${count + 1}을 표시하고 a의 위치를 생각해 보세요. a가 ${count} 또는 ${count + 1}일 때 등호가 들어갈 수 있는지 확인하세요.`,
+                hint: `수직선 위에 1, 2, ..., ${count}, ${josa(count + 1, '을/를')} 표시하고 a의 위치를 생각해 보세요. a가 ${count} 또는 ${count + 1}일 때 등호가 들어갈 수 있는지 확인하세요.`,
                 steps: [
-                  `만족시키는 자연수가 ${count}개이려면 자연수 1, 2, ..., ${count}는 포함되고 ${count + 1}은 포함되지 않아야 합니다.`,
-                  `따라서 a는 ${count}와 ${count + 1} 사이에 있어야 합니다.`,
+                  `만족시키는 자연수가 ${count}개이려면 자연수 1, 2, ..., ${josa(count, '은/는')} 포함되고 ${josa(count + 1, '은/는')} 포함되지 않아야 합니다.`,
+                  `따라서 a는 ${josa(count, '와/과')} ${count + 1} 사이에 있어야 합니다.`,
                   `a = ${count}이면 x < ${count}이므로 자연수가 ${count - 1}개가 되어 조건을 만족하지 않습니다.`,
                   `a = ${count + 1}이면 x < ${count + 1}이므로 자연수는 1부터 ${count}까지 정확히 ${count}개가 되어 조건을 만족합니다.`,
                   `따라서 구하는 a의 범위는 ${count} < a ≤ ${count + 1} 입니다.`
@@ -2343,8 +2414,8 @@
               answerIndex,
               hint: `부등식의 양변을 '음수(${a})'로 나눌 때는 부등호의 방향이 반대로 바뀝니다!`,
               steps: [
-                `상수항 ${b}를 우변으로 이항하면 ${a}x > ${c} − ${b} = ${ansNum} 입니다.`,
-                `양변을 x의 계수인 음수 ${a}(으)로 나누면 부등호 방향이 반대로 바뀌어 x < ${ansNum} ÷ (${a}) = ${bound} 가 됩니다.`
+                `상수항 ${josa(b, '을/를')} 우변으로 이항하면 ${a}x > ${c} − ${b} = ${ansNum} 입니다.`,
+                `양변을 x의 계수인 음수 ${josa(a, '으로/로')} 나누면 부등호 방향이 반대로 바뀌어 x < ${ansNum} ÷ (${a}) = ${bound} 가 됩니다.`
               ]
             };
           }
@@ -2370,7 +2441,7 @@
               return {
                 difficulty: '★☆☆ 기초 (하)',
                 sourceRef: '중학교 수학 2 교과서 1단원 (지수법칙 기본)',
-                question: `식 a^${m} × a^${n} 을(를) 간단히 한 것은?`,
+                question: `식 ${josa(`a^${m} × a^${n}`, '을/를')} 간단히 한 것은?`,
                 variablesInfo: { 밑: 'a', 지수1: m, 지수2: n, 결과: correct },
                 options,
                 answerIndex,
@@ -2432,7 +2503,7 @@
               hint: `지수법칙: (x^a)^b = x^(a×b) 이고, 밑이 같을 때 나눗셈은 지수끼리 뺍니다: x^m ÷ x^n = x^(m−n).`,
               steps: [
                 `(x^${p1})^${p2} = x^(${p1} × ${p2}) = x^${p1 * p2} 입니다.`,
-                `이를 x^${p3}으로 나누면 x^(${p1 * p2} − ${p3}) = x^${totalP} 가 됩니다.`
+                `이를 ${josa(`x^${p3}`, '으로/로')} 나누면 x^(${p1 * p2} − ${p3}) = x^${totalP} 가 됩니다.`
               ]
             };
           }
@@ -2460,7 +2531,7 @@
                 variablesInfo: { 다항식: `x² + ${2 * a}x + ${a * a}`, 정답: correct },
                 options,
                 answerIndex,
-                hint: `상수항 ${a * a}이 (${a})²이고 일차항 계수가 2 × ${a}이므로 완전제곱식 (x + a)² 형태입니다.`,
+                hint: `상수항 ${josa(a * a, '이/가')} (${a})²이고 일차항 계수가 2 × ${a}이므로 완전제곱식 (x + a)² 형태입니다.`,
                 steps: [
                   `x² + 2×${a}×x + ${a}² 꼴이므로 완전제곱식입니다.`,
                   `따라서 인수분해하면 ${correct} 입니다.`
@@ -2482,7 +2553,7 @@
               return {
                 difficulty: '★★★ 심화·기출 (상)',
                 sourceRef: '중3 쎈수학 C단계 / 고1 공통수학 (공통부분 치환 인수분해)',
-                question: `다항식 (x² + 2x)² − 2(x² + 2x) − 3 을(를) 인수분해한 것은?`,
+                question: `다항식 (x² + 2x)² − 2(x² + 2x) − 3 을 인수분해한 것은?`,
                 variablesInfo: { 치환식: 'X = x^2 + 2x', 결과: correct },
                 options,
                 answerIndex,
@@ -2514,9 +2585,9 @@
               variablesInfo: { 곱: prod, 합: sum },
               options,
               answerIndex,
-              hint: `곱해서 ${prod}가 되고 더해서 ${sum}이 되는 두 정수를 찾아 (x + a)(x + b) 꼴로 만드세요.`,
+              hint: `곱해서 ${josa(prod, '이/가')} 되고 더해서 ${josa(sum, '이/가')} 되는 두 정수를 찾아 (x + a)(x + b) 꼴로 만드세요.`,
               steps: [
-                `상수항 ${prod}의 약수 중 두 수의 합이 ${sum}이 되는 쌍은 ${a}와 ${b}입니다. (${a} × ${b} = ${prod}, ${a} + ${b} = ${sum})`,
+                `상수항 ${prod}의 약수 중 두 수의 합이 ${josa(sum, '이/가')} 되는 쌍은 ${josa(a, '와/과')} ${b}입니다. (${a} × ${b} = ${prod}, ${a} + ${b} = ${sum})`,
                 `따라서 주어진 다항식은 (x + ${a})(x + ${b})로 인수분해됩니다.`
               ]
             };
@@ -2571,7 +2642,7 @@
                 variablesInfo: { 무리수: `√${rootVal}`, 정수부분: aVal, 정답: ansVal },
                 options,
                 answerIndex,
-                hint: `소수 부분 x = √${rootVal} − ${aVal} 에서 ${aVal}을 이항하여 x + ${aVal} = √${rootVal} 로 만든 뒤 양변을 제곱해 보세요.`,
+                hint: `소수 부분 x = √${rootVal} − ${aVal} 에서 ${josa(aVal, '을/를')} 이항하여 x + ${aVal} = √${rootVal} 로 만든 뒤 양변을 제곱해 보세요.`,
                 steps: [
                   `${aVal}² < ${rootVal} < ${aVal + 1}² 이므로 √${rootVal}의 정수 부분은 ${aVal}입니다.`,
                   `소수 부분은 원래 수에서 정수 부분을 뺀 것이므로 x = √${rootVal} − ${aVal} 입니다.`,
@@ -2784,14 +2855,14 @@
 
             return {
               difficulty: '★★☆ 표준 (중)',
-              question: `서로 다른 두 개의 주사위를 동시에 던질 때, 나오는 두 눈의 수의 합이 ${targetSum}이 될 확률을 기약분수로 나타내면?`,
+              question: `서로 다른 두 개의 주사위를 동시에 던질 때, 나오는 두 눈의 수의 합이 ${josa(targetSum, '이/가')} 될 확률을 기약분수로 나타내면?`,
               variablesInfo: { 목표합: targetSum, 경우의수: favCount },
               options,
               answerIndex,
-              hint: `두 주사위를 던져 나오는 모든 경우의 수는 6 × 6 = 36가지입니다. 합이 ${targetSum}이 되는 순서쌍 (a, b)의 개수를 세어 보세요.`,
+              hint: `두 주사위를 던져 나오는 모든 경우의 수는 6 × 6 = 36가지입니다. 합이 ${josa(targetSum, '이/가')} 되는 순서쌍 (a, b)의 개수를 세어 보세요.`,
               steps: [
                 `모든 경우의 수는 6 × 6 = 36가지입니다.`,
-                `두 눈의 합이 ${targetSum}이 되는 순서쌍의 개수는 ${favCount}가지입니다.`,
+                `두 눈의 합이 ${josa(targetSum, '이/가')} 되는 순서쌍의 개수는 ${favCount}가지입니다.`,
                 `따라서 구하는 확률은 ${favCount}/36 = ${correct} 입니다.`
               ]
             };
@@ -2839,7 +2910,7 @@
               return {
                 difficulty: '★☆☆ 기초 (하)',
                 sourceRef: '공통수학1 교과서 (나머지정리 기본 대입)',
-                question: `다항식 P(x) = ${poly} 을(를) 일차식 (${divStr})(으)로 나누었을 때의 나머지는?`,
+                question: `다항식 P(x) = ${josa(poly, '을/를')} 일차식 ${josa(`(${divStr})`, '으로/로')} 나누었을 때의 나머지는?`,
                 variablesInfo: { 다항식: poly, 일차식: divStr, 대입값: alpha, 나머지: val },
                 options,
                 answerIndex,
@@ -2868,11 +2939,11 @@
               return {
                 difficulty: '★★★ 심화·기출 (상)',
                 sourceRef: '고1 전국연합학력평가 4점 기출 킬러 (이차식으로 나눈 나머지)',
-                question: `다항식 f(x)를 (${divA})(으)로 나눈 나머지는 ${r1}이고, (${divB})(으)로 나눈 나머지는 ${valB}이다. f(x)를 (${divA})(${divB})(으)로 나눈 나머지를 R(x)라 할 때, R(0)의 값은?`,
+                question: `다항식 f(x)를 ${josa(`(${divA})`, '으로/로')} 나눈 나머지는 ${r1}이고, ${josa(`(${divB})`, '으로/로')} 나눈 나머지는 ${valB}이다. f(x)를 ${josa(`(${divA})(${divB})`, '으로/로')} 나눈 나머지를 R(x)라 할 때, R(0)의 값은?`,
                 variablesInfo: { 나눗셈1: divA, 나머지1: r1, 나눗셈2: divB, 나머지2: valB, R0: n },
                 options,
                 answerIndex,
-                hint: `이차식으로 나눈 나머지는 일차 이하의 다항식이므로 R(x) = mx + n으로 놓고 f(${a}) = ${r1}, f(${b}) = ${valB}를 대입해 연립방정식을 세우세요.`,
+                hint: `이차식으로 나눈 나머지는 일차 이하의 다항식이므로 R(x) = mx + n으로 놓고 f(${a}) = ${r1}, ${josa(`f(${b}) = ${valB}`, '을/를')} 대입해 연립방정식을 세우세요.`,
                 steps: [
                   `f(x)를 이차식 (${divA})(${divB})로 나눈 몫을 Q(x), 나머지를 R(x) = mx + n이라 하면`,
                   `f(x) = (${divA})(${divB})Q(x) + mx + n 입니다.`,
@@ -2903,7 +2974,7 @@
 
             return {
               difficulty: '★★☆ 표준 (중)',
-              question: `다항식 P(x) = ${poly} 을(를) 일차식 (${divStr})(으)로 나누었을 때의 나머지는?`,
+              question: `다항식 P(x) = ${josa(poly, '을/를')} 일차식 ${josa(`(${divStr})`, '으로/로')} 나누었을 때의 나머지는?`,
               variablesInfo: { 다항식: `P(x) = ${poly}`, 나누는식: divStr, 대입값: alpha },
               options,
               answerIndex,
@@ -3012,7 +3083,7 @@
           id: 'HIG-03',
           dayIndex: 2,
           unit: '공통수학1 · 근과 계수의 관계',
-          standardCode: '[10공수1-02-02]',
+          standardCode: '[10공수1-02-03]',
           standardName: '이차방정식의 근과 계수의 관계를 이해하고 대칭식의 값을 구할 수 있다.',
           sourceRef: '공통수학1 교과서 (근과 계수의 관계와 곱셈 공식의 변형)',
           difficulty: '★★☆ 표준',
@@ -3134,7 +3205,7 @@
                 steps: [
                   `주어진 식은 꼭짓점이 (${p}, ${q})인 포물선입니다.`,
                   `최고차항 계수가 ${a}이므로 그래프는 ${isMax ? '위로' : '아래로'} 볼록합니다.`,
-                  `따라서 x = ${p}일 때 ${isMax ? '최댓값' : '최솟값'} ${q}을 갖습니다.`
+                  `따라서 x = ${p}일 때 ${isMax ? '최댓값' : '최솟값'} ${josa(q, '을/를')} 갖습니다.`
                 ]
               };
             }
@@ -3191,8 +3262,8 @@
               hint: `완전제곱식 f(x) = (x − ${p})² ${signedTerm(q, '')} 으로 바꾸어 꼭짓점(${p})이 주어진 구간 안에 있는지 확인하세요.`,
               steps: [
                 `이차함수를 표준형으로 변형하면 f(x) = (x − ${p})² ${signedTerm(q, '')} 이므로 꼭짓점은 (${p}, ${q})입니다.`,
-                `x = ${p}가 주어진 범위 ${left} ≤ x ≤ ${right} 안에 포함되므로 최솟값 m = f(${p}) = ${minVal}입니다.`,
-                `대칭축에서 가장 먼 x = ${right}에서 최댓값 M = f(${right}) = ${maxVal}을 갖습니다.`
+                `${josa(`x = ${p}`, '이/가')} 주어진 범위 ${left} ≤ x ≤ ${right} 안에 포함되므로 최솟값 m = f(${p}) = ${minVal}입니다.`,
+                `대칭축에서 가장 먼 x = ${right}에서 최댓값 M = f(${right}) = ${josa(maxVal, '을/를')} 갖습니다.`
               ]
             };
           }
@@ -3420,10 +3491,10 @@
                 variablesInfo: { 함수: `y = ${a}x^2 + ${b}x`, x좌표: x0, 기울기: slope },
                 options,
                 answerIndex,
-                hint: `도함수 y' = 2ax + b를 구한 뒤 x = ${x0}을 대입해 보세요.`,
+                hint: `도함수 y' = 2ax + b를 구한 뒤 ${josa(`x = ${x0}`, '을/를')} 대입해 보세요.`,
                 steps: [
                   `주어진 함수를 미분하면 y' = ${2 * a}x ${signedTerm(b, '')} 입니다.`,
-                  `x = ${x0}을 대입하면 접선의 기울기 m = ${2 * a}×(${x0}) ${signedTerm(b, '')} = ${slope} 입니다.`
+                  `${josa(`x = ${x0}`, '을/를')} 대입하면 접선의 기울기 m = ${2 * a}×(${x0}) ${signedTerm(b, '')} = ${slope} 입니다.`
                 ]
               };
             }
@@ -3478,11 +3549,11 @@
               variablesInfo: { 함수: `f(x) = ${fExpr}`, 접점x좌표: x0, 미분계수: slope },
               options,
               answerIndex,
-              hint: `먼저 f(x)를 미분하여 도함수 f'(x)를 구한 뒤 x = ${x0}을 대입하세요.`,
+              hint: `먼저 f(x)를 미분하여 도함수 f'(x)를 구한 뒤 ${josa(`x = ${x0}`, '을/를')} 대입하세요.`,
               steps: [
                 `f(x)를 미분하면 f'(x) = ${3 * c3}x² ${signedTerm(2 * c2, 'x')} ${signedTerm(c1, '')} 입니다.`,
                 `곡선 위의 점 (${x0}, f(${x0}))에서의 접선의 기울기는 f'(${x0})입니다.`,
-                `x = ${x0}을 대입하면 f'(${x0}) = ${3 * c3}×(${x0})² + (${2 * c2})×(${x0}) + (${c1}) = ${slope}입니다.`
+                `${josa(`x = ${x0}`, '을/를')} 대입하면 f'(${x0}) = ${3 * c3}×(${x0})² + (${2 * c2})×(${x0}) + (${c1}) = ${slope}입니다.`
               ]
             };
           }
@@ -3873,7 +3944,7 @@
                 variablesInfo: { 밑: base, 진수: arg, 정답: exp },
                 options,
                 answerIndex,
-                hint: `log_a(a^k) = k 입니다. 진수 ${arg}를 밑 ${base}의 거듭제곱으로 나타내 보세요.`,
+                hint: `log_a(a^k) = k 입니다. 진수 ${josa(arg, '을/를')} 밑 ${base}의 거듭제곱으로 나타내 보세요.`,
                 steps: [
                   `${arg} = ${base}^${exp} 입니다.`,
                   `따라서 log_${base}(${base}^${exp}) = ${exp} 입니다.`
@@ -3954,7 +4025,7 @@
               return {
                 difficulty: '★☆☆ 기초 (하)',
                 sourceRef: '대수(수학Ⅰ) 교과서 3단원 (등비수열의 합 기본)',
-                question: `첫째항이 ${a}이고 공비가 2인 등비수열의 첫째항부터 제${n}항까지의 합 S_${n}은?`,
+                question: `첫째항이 ${a}이고 공비가 2인 등비수열의 첫째항부터 제${n}항까지의 합 ${josa(`S_${n}`, '은/는')}?`,
                 variablesInfo: { 첫째항: a, 공비: 2, n: n, 합: sum },
                 options,
                 answerIndex,
@@ -4006,13 +4077,13 @@
 
             return {
               difficulty: '★★☆ 표준 (중)',
-              question: `첫째항이 ${a}이고 공비가 ${r}인 등비수열의 첫째항부터 제${n}항까지의 합 S_${n}을 구하면?`,
+              question: `첫째항이 ${a}이고 공비가 ${r}인 등비수열의 첫째항부터 제${n}항까지의 합 ${josa(`S_${n}`, '을/를')} 구하면?`,
               variablesInfo: { 첫째항: a, 공비: r, 항수: n },
               options,
               answerIndex,
               hint: `등비수열의 합 공식: S_n = a(rⁿ − 1) / (r − 1) 에 대입하세요. r = 2이므로 분모는 1입니다.`,
               steps: [
-                `등비수열의 합 공식 S_n = a(rⁿ − 1) / (r − 1) 에 a = ${a}, r = ${r}, n = ${n}을 대입합니다.`,
+                `등비수열의 합 공식 S_n = a(rⁿ − 1) / (r − 1) 에 a = ${a}, r = ${r}, ${josa(`n = ${n}`, '을/를')} 대입합니다.`,
                 `S_${n} = ${a} × (${r}^${n} − 1) / (${r} − 1) = ${a} × (${Math.pow(r, n)} − 1) / 1 = ${sum} 입니다.`
               ]
             };
@@ -4100,9 +4171,9 @@
               answerIndex,
               hint: `f'(x) = 3x² + 2bx + c = 0 의 두 근에서 f'(x)의 부호가 양에서 음으로 바뀌면 극대, 음에서 양으로 바뀌면 극소입니다.`,
               steps: [
-                `f(x)를 미분하여 f'(x) = 0이 되는 점을 찾으면 x = ${alpha}와 x = ${beta}입니다.`,
-                `x = ${alpha}에서 도함수의 부호가 +에서 −로 바뀌므로 극댓값 f(${alpha}) = ${maxVal}을 갖습니다.`,
-                `x = ${beta}에서 도함수의 부호가 −에서 +로 바뀌므로 극솟값 f(${beta}) = ${minVal}을 갖습니다.`
+                `f(x)를 미분하여 f'(x) = 0이 되는 점을 찾으면 ${josa(`x = ${alpha}`, '와/과')} x = ${beta}입니다.`,
+                `x = ${alpha}에서 도함수의 부호가 +에서 −로 바뀌므로 극댓값 ${josa(`f(${alpha}) = ${maxVal}`, '을/를')} 갖습니다.`,
+                `x = ${beta}에서 도함수의 부호가 −에서 +로 바뀌므로 극솟값 ${josa(`f(${beta}) = ${minVal}`, '을/를')} 갖습니다.`
               ]
             };
           }
@@ -5469,7 +5540,7 @@
               steps: [
                 `일시불 결제 시 즉시 아낄 수 있는 금액은 ${comma(price)} × ${discountRate}% = ${comma(discountAmount)}원입니다.`,
                 `6개월 무이자 할부 후 잔액을 파킹통장에 넣어 얻는 총 이자 수익은 약 ${comma(interestEarned)}원입니다.`,
-                `두 혜택을 비교하면 ${discountAmount > interestEarned ? '일시불 할인' : '무이자 할부'}이 ${comma(diffVal)}원 더 유리합니다.`
+                `두 혜택을 비교하면 ${josa(discountAmount > interestEarned ? '일시불 할인' : '무이자 할부', '이/가')} ${comma(diffVal)}원 더 유리합니다.`
               ]
             };
           }
