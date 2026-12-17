@@ -132,3 +132,19 @@
 - 일회성 node -e 전수 감사 → 56개 유형×3난이도×10시드(1,680문항) 기준 비표준 `[5수]` 코드 0건, 괄호 임시 조사 0건, 대분수·숫자 조사 불일치 0건 확인
 3. 미해결 / 제안:
 - 실제 브라우저에서 `index.html` 로드 후 초등(`BAS-01`·`BAS-03`) 및 고등(`HIG-03`) 문항 성취기준 배지·문장 출력 수동 확인 권장
+
+## 2026-12-18 08:05 — PR #9 브랜치 최신 main 병합(충돌 해소) 및 main problem-bank.js 병합 손상 복구
+
+[DONE]
+1. 수정 파일:
+- Log.md : `origin/main` 병합 충돌 해소 — main 의 12-12/12-13/12-14 이력은 그대로 두고 PR #9 의 12-17 이력을 파일 끝에 append
+- problem-bank.js : PR #9 의 동적 조사·대분수 표기(`josa`, `mixedFrac`)와 main 쪽 변경을 함께 반영 — BAS-08[하/중/상] steps/보기는 josa·mixedFrac 표기를 유지하면서 main 의 오개념 `reason` 객체와 `wrongRem` 폴백을 채택, MID-03 은 main 의 계수 1 생략 표기 + PR #9 의 '으로/로' 조사, MID-10 은 main 의 `${correct}` 정답 표기 + PR #9 의 `formatPow` 조사, HIG-08[중] 은 main 의 도함수 인수분해 설명 + PR #9 의 '와/과'·'을/를' 조사 결합
+- problem-bank.js(복구) : main(c38f98b) 에 남아 있던 이전 병합(PR #5·#6) 손상 — `buildChoiceSet()` 의 동일 스코프 `candidate` 중복 선언(파싱 실패)과 BAS-03[하]·BAS-08[하/중]·HIG-03[상]·HIG-08[중] 의 겹친 본문·미종료 배열·`steps` 누락 쉼표 정리
+2. 검증:
+- node --check problem-bank.js / app.js / sw.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1,568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 node -e 전수 점검 (56유형 × [하/중/상] × 200시드 = 33,600문항) → 보기 4개·보기 중복 0건·`optionReasons` 길이 일치·`[object Object]`/`undefined`/`NaN` 노출 0건
+- PR #9 의 성취기준 코드 정정 유지 확인 → 비표준 `[5수…]` 코드 0건
+3. 미해결 / 제안:
+- BAS-08[중] 오답 보기의 `2와 2/4L` 처럼 대분수 오답이 약분되지 않는 표기는 main·PR #9 양쪽에 이미 있던 것으로, 후속으로 `mixedFrac()` 안에서 약분하도록 다듬는 제안
+- 실제 브라우저에서 `index.html` 로드 후 대분수·조사 표기와 오답노트 화면 수동 확인 권장
