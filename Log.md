@@ -134,3 +134,16 @@
 - 일회성 node -e 검증 → `styles.css` 중괄호 균형(160/160)·다크 토큰·라이트 전용 하드코딩 제거 확인, 목 DOM에서 `system`→`dark`→`light` 테마 전환 시 `data-theme`, `hs_theme`, `#theme-color-meta`, `#variant-tag` 클래스 정상 동작 확인
 3. 미해결 / 제안:
 - 실제 브라우저에서 `index.html` 로드 후 다크/라이트/시스템 테마 전환 및 PWA 상태바 색상 반영 수동 확인 권장
+
+## 2026-12-18 07:52 — PR #8 브랜치 최신 main 병합(충돌 해소) 및 main problem-bank.js 병합 손상 복구
+
+[DONE]
+1. 수정 파일:
+- Log.md : `origin/main` 병합 충돌 해소 — main 의 12-12/12-13/12-14 이력은 그대로 두고 PR #8 의 12-16 이력을 파일 끝에 append
+- app.js·index.html·styles.css : 자동 병합 결과 확인 — 테마 상태/`hs_theme`·테마 선택 카드·`data-theme`/`prefers-color-scheme` 토큰(PR #8)과 업데이트 배너·네트워크 배지·기록 3단 필터·오개념 진단(main)이 모두 유지됨. `styles.css` 중괄호 균형 183/183, 남은 하드코딩 색상은 개발 패널·난이도 칩 등 의도된 17개 규칙뿐
+- problem-bank.js : main(c38f98b) 에 남아 있던 이전 병합(PR #5·#6) 손상 복구 — `buildChoiceSet()` 의 동일 스코프 `candidate` 중복 선언(파싱 실패)을 reason 객체 보기·동치 보기 중복 차단·폴백을 모두 살린 단일 구현으로 정리, BAS-03[하]·BAS-08[하/중]·HIG-03[상]·HIG-08[중] 템플릿의 중복 선언·미종료 배열·`steps` 누락 쉼표 정리
+2. 검증:
+- node --check problem-bank.js / app.js / sw.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1,568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+3. 미해결 / 제안:
+- 실제 브라우저에서 `index.html` 로드 후 시스템/다크/라이트 테마 전환과 새로 추가된 기록 카드·업데이트 배너의 다크 모드 표시 수동 확인 권장
