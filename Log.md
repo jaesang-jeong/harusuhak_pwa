@@ -134,3 +134,19 @@
 - 일회성 node -e 목 DOM/localStorage 검증 → 레거시 로그 하위 호환, 개별 삭제, 힌트 열람 오답(`hintUsed: true`), 오답 재도전 정답 시 자동 `resolved: true` 전환 및 자력 풀이(`hintUsed: false`) 표시, 3단 필터 카운트·렌더링 확인
 3. 미해결 / 제안:
 - 실제 브라우저에서 `index.html` 로드 후 `기록·오답` 탭 3단 필터 및 재도전 복습 흐름 수동 확인 권장
+
+## 2026-12-18 07:45 — PR #7 브랜치 최신 main 병합(충돌 해소) 및 main problem-bank.js 병합 손상 복구
+
+[DONE]
+1. 수정 파일:
+- Log.md : `origin/main` 병합 충돌 해소 — main 의 12-12/12-13/12-14 이력은 그대로 두고 PR #7 의 12-15 이력을 파일 끝에 append
+- app.js : 병합 충돌 해소 — `handleCheckAnswer` 의 practiceLog 항목에 `selectedReason`(main) 과 `hintUsed`(PR #7) 를 함께 기록, `renderHistoryView` 기록 카드에 실수 원인 줄(main) 과 자력 풀이/힌트 참고 배지·개별 삭제 버튼(PR #7) 을 함께 렌더
+- styles.css : 병합 충돌 해소 — `.history-item-meta`·`.history-item-actions`·`.history-delete-btn`(PR #7) 과 `.history-reason`(main) 규칙을 모두 유지
+- problem-bank.js : main(c38f98b) 에 남아 있던 이전 병합(PR #5·#6) 손상 복구 — `buildChoiceSet()` 의 동일 스코프 `candidate` 중복 선언(파싱 실패)을 reason 객체 보기·동치 보기 중복 차단·폴백을 모두 살린 단일 구현으로 정리, BAS-03[하]·BAS-08[하/중]·HIG-03[상]·HIG-08[중] 템플릿의 중복 선언·미종료 배열·`steps` 누락 쉼표 정리
+2. 검증:
+- node --check problem-bank.js / app.js / sw.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1,568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 node -e 전수 점검 (56유형 × [하/중/상] × 200시드 = 33,600문항) → 보기 4개·보기 중복 0건·`optionReasons` 길이 일치·`[object Object]`/`undefined`/`NaN` 노출 0건
+3. 미해결 / 제안:
+- 실제 브라우저에서 `index.html` 로드 후 `기록·오답` 탭 3단 필터·재도전 흐름과 복소수·분수 보기 표기 수동 확인 권장
+- main 의 문제은행 손상은 PR #5·#6 병합 시점(0ad8b5f, f697cc6)에 들어온 것이므로, 어느 PR 이든 main 에 병합되면 함께 복구됨
