@@ -235,9 +235,10 @@
           </div>
         </div>
 
-        <div class="bank-filter-bar">
-          <button type="button" class="filter-chip active" data-history-filter="all">전체 풀이 기록</button>
-          <button type="button" class="filter-chip" data-history-filter="wrong">오답 노트만 보기</button>
+        <div class="bank-filter-bar" role="tablist" aria-label="풀이 기록 필터">
+          <button type="button" class="filter-chip active" data-history-filter="all" id="history-filter-all">전체 풀이 기록</button>
+          <button type="button" class="filter-chip" data-history-filter="wrong" id="history-filter-wrong">미해결 오답</button>
+          <button type="button" class="filter-chip" data-history-filter="resolved" id="history-filter-resolved">복습 완료</button>
         </div>
 
         <div class="history-list" id="history-list"></div>
