@@ -1006,6 +1006,41 @@ h1 {
   color: var(--wrong-heading);
 }
 
+.feedback-compare {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  font-size: 12.5px;
+}
+
+.feedback-compare-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.feedback-compare-label {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--muted);
+  min-width: 46px;
+  flex-shrink: 0;
+}
+
+.feedback-compare-val.is-wrong {
+  color: var(--wrong-ink);
+  font-weight: 700;
+}
+
+.feedback-compare-val.is-correct {
+  color: var(--correct-ink);
+  font-weight: 800;
+}
+
 .solution-steps {
   display: grid;
   gap: 8px;

@@ -205,3 +205,17 @@
 3. 미해결 / 제안:
 - BAS-08[중] 오답 보기의 `2와 2/4L` 처럼 대분수 오답이 약분되지 않는 표기는 main·PR #9 양쪽에 이미 있던 것으로, 후속으로 `mixedFrac()` 안에서 약분하도록 다듬는 제안
 - 실제 브라우저에서 `index.html` 로드 후 대분수·조사 표기와 오답노트 화면 수동 확인 권장
+
+
+## 2026-12-18 13:52 — 채점 직후 오답·정답 비교 요약, 해설 자동 스크롤·aria-live 및 모바일 프레임 탭 스크롤 복원
+
+[DONE]
+1. 수정 파일:
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/app.js : showSolutionFeedback, handleCheckAnswer, setTab : 오답 제출 시 '내 선택 vs 정답' 비교 블록 렌더링(HTML 이스케이프 포함), 채점 직후 해설 영역 자동 스크롤, 탭 전환 시 .app-shell 및 window 스크롤 최상단 복원
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/index.html : #feedback : 스크린 리더 채점 피드백을 위한 aria-live="polite" 속성 추가
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/styles.css : .feedback-compare, .feedback-compare-row, .feedback-compare-label, .feedback-compare-val : 오답·정답 비교 요약 카드 스타일 추가
+2. 검증:
+- node --check app.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+3. 미해결 / 제안:
+- 실제 브라우저(412×844 모바일 프레임 모드 포함)에서 오답 선택 후 채점 시 비교 요약·해설 스크롤 및 탭 전환 스크롤 복원 수동 확인 권장

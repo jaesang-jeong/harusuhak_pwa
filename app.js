@@ -452,7 +452,23 @@
 
     const isCorrect = chosenIdx === problem.answerIndex;
     const correctLetter = String.fromCharCode(65 + problem.answerIndex);
-    const chosenLetter = String.fromCharCode(65 + chosenIdx);
+    const chosenLetter = Number.isInteger(chosenIdx) && chosenIdx >= 0 && chosenIdx < problem.options.length
+      ? String.fromCharCode(65 + chosenIdx)
+      : '';
+    const compareHtml = !isCorrect && chosenLetter
+      ? `
+        <div class="feedback-compare">
+          <div class="feedback-compare-row">
+            <span class="feedback-compare-label">내 선택</span>
+            <span class="feedback-compare-val is-wrong">${escapeHtml(chosenLetter)}. ${escapeHtml(problem.options[chosenIdx])}</span>
+          </div>
+          <div class="feedback-compare-row">
+            <span class="feedback-compare-label">정답</span>
+            <span class="feedback-compare-val is-correct">${escapeHtml(correctLetter)}. ${escapeHtml(problem.options[problem.answerIndex])}</span>
+          </div>
+        </div>
+      `
+      : '';
     const reasons = Array.isArray(problem.optionReasons) ? problem.optionReasons : [];
     const chosenReason = (!isCorrect && reasons[chosenIdx]) ? String(reasons[chosenIdx]) : '';
     const misconceptionHtml = chosenReason
@@ -474,6 +490,7 @@
       <div class="feedback-header ${isCorrect ? 'is-correct' : 'is-wrong'}">
         <span>${isCorrect ? '🎉 정답이야! 정확하게 풀었어.' : `🌱 아쉽지만 오답이야. 정답은 ${escapeHtml(correctLetter)}번이야!`}</span>
       </div>
+      ${compareHtml}
       ${misconceptionHtml}
       <div class="solution-steps">${stepsHtml}</div>
       ${trapDetailsHtml}
@@ -573,6 +590,10 @@
 
     isAnswered = true;
     showSolutionFeedback(currentProblem, selectedOption);
+    const feedbackEl = $('feedback');
+    if (feedbackEl && typeof feedbackEl.scrollIntoView === 'function') {
+      feedbackEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
 
     $('check-btn').disabled = true;
     $('check-btn').textContent = (currentVariant === 0 && !customTemplateId)
@@ -1021,7 +1042,17 @@
       if (view) view.classList.toggle('active', t === tabName);
       if (nav) nav.classList.toggle('active', t === tabName);
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const appShell = typeof document.querySelector === 'function' ? document.querySelector('.app-shell') : null;
+    if (appShell) {
+      if (typeof appShell.scrollTo === 'function') {
+        appShell.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        appShell.scrollTop = 0;
+      }
+    }
+    if (typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }
 
   function toast(msg) {
