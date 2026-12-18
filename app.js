@@ -29,18 +29,27 @@
   let activeTab = 'home'; // 'home' | 'curriculum' | 'history' | 'settings'
   let bankFilter = 'all';
   let bankSearchQuery = '';
-  let historyFilter = 'all'; // 'all' | 'wrong'
+  let historyFilter = 'all'; // 'all' | 'wrong' | 'resolved'
 
   // 개발/테스트용 날짜 시뮬레이션 오프셋 (기본 0 = 실제 오늘)
   let simDateObj = null; // null이면 실제 오늘 날짜 사용
+  let isDevSimMode = false; // 개발 시뮬레이터/미래 날짜 격리 여부 (실제 기록 미저장)
   let currentVariant = 0; // 0이면 오늘의 공식 문제, 1 이상이면 숫자 변형 연습 문제
   let currentDifficulty = normalizeDifficulty(localStorage.getItem('hs_difficulty')); // '하' | '중' | '상'
+  let themePreference = normalizeTheme(localStorage.getItem('hs_theme')); // 'system' | 'light' | 'dark'
   let customTemplateId = null; // 교육과정 문제은행에서 특정 유형을 직접 선택한 경우
+  let activeRetryLogId = null; // 오답노트에서 재도전 중인 원본 practiceLog 항목 ID
+  let currentHintUsed = false; // 현재 문제 제출 전 힌트 열람 여부
 
   let currentProblem = null;
   let selectedOption = null;
   let isAnswered = false;
   let deferredInstallPrompt = null;
+  let swRegistration = null;
+  let waitingWorker = null;
+  let updateRequestedByUser = false;
+  let isRefreshingForUpdate = false;
+  let lastUpdateCheckAt = 0;
 
   function safeParseJSON(str, fallback) {
     try {
@@ -54,6 +63,33 @@
     if (diff === '하' || diff === 'easy' || diff === 'low') return '하';
     if (diff === '상' || diff === 'hard' || diff === 'high') return '상';
     return '중';
+  }
+
+  function normalizeTheme(theme) {
+    if (theme === 'light' || theme === 'dark') return theme;
+    return 'system';
+  }
+
+  function isDarkThemeActive(pref = themePreference) {
+    if (pref === 'dark') return true;
+    if (pref === 'light') return false;
+    return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+
+  function applyTheme(pref = themePreference) {
+    themePreference = normalizeTheme(pref);
+    const root = document.documentElement;
+    if (root) {
+      if (themePreference === 'system') {
+        root.removeAttribute('data-theme');
+      } else {
+        root.setAttribute('data-theme', themePreference);
+      }
+    }
+    const meta = $('theme-color-meta') || document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', isDarkThemeActive(themePreference) ? '#151814' : '#f6f7f1');
+    }
   }
 
   function escapeHtml(value) {
@@ -133,12 +169,18 @@
     return `${y}-${m}-${day}`;
   }
 
+  function formatUtcDateKey(utcDate) {
+    const y = utcDate.getUTCFullYear();
+    const m = String(utcDate.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(utcDate.getUTCDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
   function getMondayWeekKey(d = getActiveDate()) {
-    const copy = new Date(d.getTime());
-    copy.setHours(0, 0, 0, 0);
-    const diff = (copy.getDay() + 6) % 7; // 월=0 ... 일=6
-    copy.setDate(copy.getDate() - diff);
-    return formatDateKey(copy);
+    const utc = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const diff = (utc.getUTCDay() + 6) % 7; // 월=0 ... 일=6
+    utc.setUTCDate(utc.getUTCDate() - diff);
+    return formatUtcDateKey(utc);
   }
 
   function getDayIndexOfWeek(d = getActiveDate()) {
@@ -150,29 +192,34 @@
     return formatDateKey(simDateObj) !== formatDateKey(new Date());
   }
 
-  // 연속 학습 일수 계산 (현재 활성 날짜 기준 역산)
-  function calcStreak() {
-    let count = 0;
-    const solvedDates = getSolvedDateSet();
-    const d = getActiveDate();
-    d.setHours(0, 0, 0, 0);
+  function isFutureDate(d = getActiveDate()) {
+    return formatDateKey(d) > formatDateKey(new Date());
+  }
 
-    for (let i = 0; i < 365; i++) {
-      const k = formatDateKey(d);
-      if (solvedDates.has(k)) {
-        count++;
-      } else if (i === 0) {
-        // 오늘 아직 안 풀었더라도 어제까지 연속 기록이 있는지 확인
-        const yesterday = new Date(d.getTime());
-        yesterday.setDate(yesterday.getDate() - 1);
-        const yKey = formatDateKey(yesterday);
-        if (!solvedDates.has(yKey)) {
-          break;
-        }
-      } else {
-        break;
+  function isSimulatorIsolated() {
+    return isDevSimMode || isFutureDate();
+  }
+
+  // 연속 학습 일수 계산 (현재 활성 날짜 기준 역산, UTC 커서 사용)
+  function calcStreak() {
+    const solvedDates = getSolvedDateSet();
+    if (solvedDates.size === 0) return 0;
+
+    const active = getActiveDate();
+    const cursor = new Date(Date.UTC(active.getFullYear(), active.getMonth(), active.getDate()));
+    if (!solvedDates.has(formatUtcDateKey(cursor))) {
+      // 오늘 아직 안 풀었더라도 어제까지 연속 기록이 있는지 확인
+      cursor.setUTCDate(cursor.getUTCDate() - 1);
+      if (!solvedDates.has(formatUtcDateKey(cursor))) {
+        return 0;
       }
-      d.setDate(d.getDate() - 1);
+    }
+
+    let count = 0;
+    const maxSteps = solvedDates.size + 1;
+    while (count < maxSteps && solvedDates.has(formatUtcDateKey(cursor))) {
+      count++;
+      cursor.setUTCDate(cursor.getUTCDate() - 1);
     }
     return count;
   }
@@ -203,8 +250,11 @@
     $('date-label').textContent = dateStr;
 
     const simBadge = $('sim-indicator');
-    if (isSimulatedDate()) {
-      simBadge.textContent = `🧪 테스트 날짜: ${dKey}`;
+    if (isSimulatorIsolated()) {
+      simBadge.textContent = `🧪 테스트 날짜: ${dKey} (미저장)`;
+      simBadge.classList.add('show');
+    } else if (isSimulatedDate()) {
+      simBadge.textContent = `📅 복습 날짜: ${dKey}`;
       simBadge.classList.add('show');
     } else {
       simBadge.classList.remove('show');
@@ -250,14 +300,27 @@
       btn.title = `${DAY_NAMES[i]}요일 문제 보기`;
       btn.onclick = () => {
         // 해당 요일로 날짜 이동
-        const target = getActiveDate();
-        const currentDayIdx = getDayIndexOfWeek(target);
-        target.setDate(target.getDate() + (i - currentDayIdx));
-        simDateObj = target;
+        const base = getActiveDate();
+        const currentDayIdx = getDayIndexOfWeek(base);
+        const target = new Date(base.getFullYear(), base.getMonth(), base.getDate() + (i - currentDayIdx), 12, 0, 0);
+        const targetKey = formatDateKey(target);
+        const todayKey = formatDateKey(new Date());
+        if (targetKey === todayKey) {
+          simDateObj = null;
+          isDevSimMode = false;
+        } else {
+          simDateObj = target;
+          if (targetKey > todayKey) {
+            isDevSimMode = true;
+          }
+        }
         currentVariant = 0;
         customTemplateId = null;
+        activeRetryLogId = null;
         renderAll();
-        toast(`${DAY_NAMES[i]}요일 (${formatDateKey(target)}) 문제로 이동했어`);
+        toast(isSimulatorIsolated()
+          ? `${DAY_NAMES[i]}요일 (${targetKey}) 미리보기(기록 미저장)`
+          : `${DAY_NAMES[i]}요일 (${targetKey}) 문제로 이동했어`);
       };
       daysGrid.appendChild(btn);
     }
@@ -293,23 +356,25 @@
     const varTag = $('variant-tag');
     if (currentVariant === 0 && !customTemplateId) {
       varTag.textContent = '오늘의 공식 문제';
-      varTag.style.background = '#e8f5e9';
-      varTag.style.color = '#1b5e20';
+      varTag.className = 'variant-tag is-official';
+    } else if (activeRetryLogId) {
+      varTag.textContent = `오답 복습 재도전 #${currentVariant + 1}`;
+      varTag.className = 'variant-tag is-retry';
     } else {
       varTag.textContent = `변형 출제 #${currentVariant + 1}`;
-      varTag.style.background = '#eef2ff';
-      varTag.style.color = '#3730a3';
+      varTag.className = 'variant-tag is-variation';
     }
 
     $('question-text').textContent = currentProblem.question;
 
     // 힌트 초기화
+    currentHintUsed = false;
     $('hint-box').classList.remove('show');
     $('hint-box').textContent = `💡 힌트: ${currentProblem.hint}`;
 
     // 오늘의 공식 문제인지 확인하여 기존 풀이 기록 복원
     const activeDiff = normalizeDifficulty(currentProblem.difficultyLevel || currentDifficulty);
-    const savedRecord = (currentVariant === 0 && !customTemplateId)
+    const savedRecord = (currentVariant === 0 && !customTemplateId && !isSimulatorIsolated())
       ? getSavedOfficialRecord(level, dKey, activeDiff, currentProblem)
       : null;
     selectedOption = null;
@@ -404,6 +469,17 @@
         </div>
       `
       : '';
+    const reasons = Array.isArray(problem.optionReasons) ? problem.optionReasons : [];
+    const chosenReason = (!isCorrect && reasons[chosenIdx]) ? String(reasons[chosenIdx]) : '';
+    const misconceptionHtml = chosenReason
+      ? `<div class="misconception-box"><strong>🔍 내가 고른 ${escapeHtml(chosenLetter)}번 보기 오개념 진단</strong><p>${escapeHtml(chosenReason)}</p></div>`
+      : '';
+    const otherTraps = reasons
+      .map((reason, idx) => ({ reason: String(reason || ''), idx }))
+      .filter(item => item.reason && item.idx !== problem.answerIndex && !(!isCorrect && item.idx === chosenIdx));
+    const trapDetailsHtml = otherTraps.length > 0
+      ? `<details class="trap-details"><summary>함정 보기별 자주 하는 실수 보기 (${otherTraps.length}건)</summary><ul class="trap-list">${otherTraps.map(item => `<li><span class="trap-letter">${escapeHtml(String.fromCharCode(65 + item.idx))}</span><span>${escapeHtml(item.reason)}</span></li>`).join('')}</ul></details>`
+      : '';
     const stepsHtml = problem.steps
       .map((s, idx) => `<div class="step-item"><span class="step-num">STEP ${idx + 1}</span>${escapeHtml(s)}</div>`)
       .join('');
@@ -415,11 +491,13 @@
         <span>${isCorrect ? '🎉 정답이야! 정확하게 풀었어.' : `🌱 아쉽지만 오답이야. 정답은 ${escapeHtml(correctLetter)}번이야!`}</span>
       </div>
       ${compareHtml}
+      ${misconceptionHtml}
       <div class="solution-steps">${stepsHtml}</div>
+      ${trapDetailsHtml}
       <div class="std-summary-box">
         <strong>📌 한국 교육과정 성취기준 ${escapeHtml(problem.standardCode)}</strong><br>
         ${escapeHtml(problem.standardName)}<br>
-        <span style="color:#555b51">💡 같은 유형을 숫자를 바꿔 한 번 더 풀어보면 개념이 완벽히 내 것이 돼!</span>
+        <span class="std-summary-tip">💡 같은 유형을 숫자를 바꿔 한 번 더 풀어보면 개념이 완벽히 내 것이 돼!</span>
       </div>
     `;
   }
@@ -429,6 +507,16 @@
   // ---------------------------------------------------------------------------
   function handleCheckAnswer() {
     if (selectedOption === null || isAnswered) return;
+
+    const isolated = isSimulatorIsolated();
+    if (isolated) {
+      isAnswered = true;
+      showSolutionFeedback(currentProblem, selectedOption);
+      $('check-btn').disabled = true;
+      $('check-btn').textContent = '테스트 모드 확인 완료 (미저장)';
+      toast('시뮬레이터 모드에서는 실제 학습 기록에 저장되지 않아요 🧪');
+      return;
+    }
 
     const dKey = formatDateKey(getActiveDate());
     const dayIdx = getDayIndexOfWeek(getActiveDate());
@@ -460,7 +548,22 @@
       localStorage.setItem('hs_variation_count', String(variationSolvedCount));
     }
 
-    // 2) 상세 풀이 로그(오답노트 및 학습 이력용) 저장
+    // 2) 오답노트 재도전 성공 시 원본 미해결 오답을 복습 완료 상태로 전환
+    let resolvedWrongEntry = false;
+    if (isCorrect && activeRetryLogId) {
+      const targetEntry = practiceLog.find(
+        entry => entry && entry.id === activeRetryLogId && !entry.isCorrect
+      );
+      if (targetEntry && !targetEntry.resolved) {
+        targetEntry.resolved = true;
+        targetEntry.resolvedAt = new Date().toISOString();
+        targetEntry.resolvedDateKey = dKey;
+        resolvedWrongEntry = true;
+      }
+      activeRetryLogId = null;
+    }
+
+    // 3) 상세 풀이 로그(오답노트 및 학습 이력용) 저장
     practiceLog.unshift({
       id: Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       dateKey: dKey,
@@ -476,7 +579,11 @@
       question: currentProblem.question,
       selectedText: currentProblem.options[selectedOption],
       correctText: currentProblem.options[currentProblem.answerIndex],
-      isCorrect
+      selectedReason: (!isCorrect && Array.isArray(currentProblem.optionReasons) && currentProblem.optionReasons[selectedOption])
+        ? currentProblem.optionReasons[selectedOption]
+        : '',
+      isCorrect,
+      hintUsed: currentHintUsed
     });
     if (practiceLog.length > 100) practiceLog = practiceLog.slice(0, 100);
     localStorage.setItem('hs_practice_log', JSON.stringify(practiceLog));
@@ -509,7 +616,11 @@
     }
 
     renderHistoryView();
-    toast(isCorrect ? '정답입니다! 훌륭해요 🎯' : '해설을 읽고 변형 문제로 복습해 보세요 💪');
+    toast(
+      resolvedWrongEntry
+        ? '오답 복습 완료! 해당 오답이 복습 완료로 정리되었어요 ✓'
+        : (isCorrect ? '정답입니다! 훌륭해요 🎯' : '해설을 읽고 변형 문제로 복습해 보세요 💪')
+    );
   }
 
   function generateNewVariation() {
@@ -601,6 +712,7 @@
         level = targetLevel;
         localStorage.setItem('hs_level', level);
         customTemplateId = tId;
+        activeRetryLogId = null;
         currentVariant = action === 'mutate-template' ? Math.floor(Math.random() * 50) + 1 : 0;
 
         setTab('home');
@@ -618,27 +730,45 @@
     const totalLogged = practiceLog.length;
     const correctLogged = practiceLog.filter(item => item.isCorrect).length;
     const accuracy = totalLogged > 0 ? Math.round((correctLogged / totalLogged) * 100) : 0;
+    const unresolvedWrongCount = practiceLog.filter(item => !item.isCorrect && !item.resolved).length;
+    const resolvedWrongCount = practiceLog.filter(item => !item.isCorrect && Boolean(item.resolved)).length;
 
     $('stat-streak').textContent = `${calcStreak()}일`;
     $('stat-daily').textContent = `${totalDaily}회`;
     $('stat-variation').textContent = `${variationSolvedCount}회`;
     $('stat-accuracy').textContent = `${accuracy}%`;
 
+    const allFilterBtn = $('history-filter-all');
+    const wrongFilterBtn = $('history-filter-wrong');
+    const resolvedFilterBtn = $('history-filter-resolved');
+    if (allFilterBtn) allFilterBtn.textContent = `전체 풀이 기록 (${totalLogged})`;
+    if (wrongFilterBtn) wrongFilterBtn.textContent = `미해결 오답 (${unresolvedWrongCount})`;
+    if (resolvedFilterBtn) resolvedFilterBtn.textContent = `복습 완료 (${resolvedWrongCount})`;
+
     document.querySelectorAll('.filter-chip[data-history-filter]').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.historyFilter === historyFilter);
     });
 
     const listEl = $('history-list');
-    const filtered = historyFilter === 'wrong'
-      ? practiceLog.filter(item => !item.isCorrect)
-      : practiceLog;
+    let filtered = practiceLog;
+    if (historyFilter === 'wrong') {
+      filtered = practiceLog.filter(item => !item.isCorrect && !item.resolved);
+    } else if (historyFilter === 'resolved') {
+      filtered = practiceLog.filter(item => !item.isCorrect && Boolean(item.resolved));
+    }
 
     if (filtered.length === 0) {
+      let emptyMsg = '아직 풀이 기록이 없어요. 오늘의 문제를 풀어 첫 기록을 남겨 보세요!';
+      if (historyFilter === 'wrong') {
+        emptyMsg = resolvedWrongCount > 0
+          ? '🎉 미해결 오답이 모두 정리되었어요! 복습 완료 탭에서 정복한 문제를 확인할 수 있어요.'
+          : '🎉 아직 기록된 미해결 오답이 없어요! 문제를 풀고 틀린 문제가 생기면 이곳에서 변형 문제로 복습할 수 있어요.';
+      } else if (historyFilter === 'resolved') {
+        emptyMsg = '아직 복습 완료된 오답이 없어요. 미해결 오답에서 숫자 바꾼 유사 문제에 성공하면 이곳에 기록돼요.';
+      }
       listEl.innerHTML = `
         <div class="history-item" style="text-align:center;color:var(--muted);padding:28px 16px">
-          ${historyFilter === 'wrong'
-            ? '🎉 아직 기록된 오답이 없어요! 문제를 풀고 틀린 문제가 생기면 이곳에서 변형 문제로 복습할 수 있어요.'
-            : '아직 풀이 기록이 없어요. 오늘의 문제를 풀어 첫 기록을 남겨 보세요!'}
+          ${emptyMsg}
         </div>
       `;
       return;
@@ -647,22 +777,41 @@
     listEl.innerHTML = filtered
       .map(item => {
         const diffTag = item.difficultyLevel ? ` [${escapeHtml(normalizeDifficulty(item.difficultyLevel))}]` : '';
+        const isResolved = !item.isCorrect && Boolean(item.resolved);
+        const statusClass = item.isCorrect ? 'ok' : (isResolved ? 'resolved' : 'no');
+        const statusLabel = item.isCorrect ? '정답 ✓' : (isResolved ? '복습 완료 ✓' : '오답 ✗');
+        const hintBadge = typeof item.hintUsed === 'boolean'
+          ? `<span class="meta-pill ${item.hintUsed ? 'hint-used' : 'self-solved'}">${item.hintUsed ? '힌트 참고' : '자력 풀이'}</span>`
+          : '';
+        const resolvedNote = isResolved && item.resolvedDateKey
+          ? ` · ${escapeHtml(item.resolvedDateKey)} 재도전 완료`
+          : '';
+        const retryLabel = (!item.isCorrect && !isResolved)
+          ? '🔄 숫자 바꿔 오답 다시 도전'
+          : '🔄 숫자 바꿔 유사 문제 연습';
         return `
-        <div class="history-item">
+        <div class="history-item${isResolved ? ' is-resolved' : ''}">
           <div class="history-item-head">
             <span>${escapeHtml(item.dateKey)} · <strong>${escapeHtml(item.standardCode)}</strong> ${escapeHtml(item.unit)}${diffTag}</span>
-            <span class="status-pill ${item.isCorrect ? 'ok' : 'no'}">
-              ${item.isCorrect ? '정답 ✓' : '오답 ✗'}
+            <span class="history-pills">
+              ${hintBadge}
+              <span class="status-pill ${statusClass}">
+                ${statusLabel}
+              </span>
             </span>
           </div>
           <div class="history-q">${escapeHtml(item.question)}</div>
-          <div style="font-size:12px;color:var(--muted);margin-bottom:10px">
+          <div class="history-item-meta">
             내 선택: <strong>${escapeHtml(item.selectedText)}</strong>
-            ${!item.isCorrect ? ` | 정답: <strong style="color:var(--correct-ink)">${escapeHtml(item.correctText)}</strong>` : ''}
+            ${!item.isCorrect ? ` | 정답: <strong style="color:var(--correct-ink)">${escapeHtml(item.correctText)}</strong>` : ''}${resolvedNote}
           </div>
-          <button type="button" class="small-action-btn" data-retry-level="${escapeHtml(item.level || '')}" data-retry-id="${escapeHtml(item.templateId || '')}" data-retry-diff="${escapeHtml(item.difficultyLevel || '')}">
-            🔄 숫자 바꿔 유사 문제로 다시 도전
-          </button>
+          <div class="history-item-actions">
+            <button type="button" class="small-action-btn" data-retry-log-id="${escapeHtml(item.id || '')}" data-retry-unresolved="${(!item.isCorrect && !isResolved) ? 'true' : 'false'}" data-retry-level="${escapeHtml(item.level || '')}" data-retry-id="${escapeHtml(item.templateId || '')}" data-retry-diff="${escapeHtml(item.difficultyLevel || '')}">
+              ${retryLabel}
+            </button>
+            ${item.id ? `<button type="button" class="history-delete-btn" data-delete-log-id="${escapeHtml(item.id)}" aria-label="이 풀이 기록 삭제">삭제</button>` : ''}
+          </div>
+          ${!item.isCorrect && item.selectedReason ? `<div class="history-reason">🔍 실수 원인: ${escapeHtml(item.selectedReason)}</div>` : ''}
         </div>
       `;
       })
@@ -679,11 +828,28 @@
           currentDifficulty = normalizeDifficulty(btn.dataset.retryDiff);
           localStorage.setItem('hs_difficulty', currentDifficulty);
         }
+        activeRetryLogId = (btn.dataset.retryUnresolved === 'true' && btn.dataset.retryLogId)
+          ? btn.dataset.retryLogId
+          : null;
         customTemplateId = btn.dataset.retryId;
         currentVariant = Math.floor(Math.random() * 90) + 1;
         setTab('home');
         renderAll();
-        toast('오답 복습용 숫자 변형 문제를 생성했어!');
+        toast(activeRetryLogId ? '오답 복습용 숫자 변형 문제를 생성했어!' : '유사한 숫자 변형 문제를 생성했어!');
+      };
+    });
+
+    listEl.querySelectorAll('button[data-delete-log-id]').forEach(btn => {
+      btn.onclick = () => {
+        const deleteId = btn.dataset.deleteLogId;
+        if (!deleteId) return;
+        practiceLog = practiceLog.filter(entry => entry && entry.id !== deleteId);
+        localStorage.setItem('hs_practice_log', JSON.stringify(practiceLog));
+        if (activeRetryLogId === deleteId) {
+          activeRetryLogId = null;
+        }
+        renderHistoryView();
+        toast('풀이 기록을 삭제했어요');
       };
     });
   }
@@ -691,17 +857,180 @@
   // ---------------------------------------------------------------------------
   // 7. 탭 4: 설정 및 PWA/모바일 환경 제어
   // ---------------------------------------------------------------------------
+  function showUpdateBanner(worker) {
+    waitingWorker = worker || waitingWorker;
+    const banner = $('update-banner');
+    if (banner) banner.hidden = false;
+
+    const applyBtn = $('update-apply-btn');
+    if (applyBtn) {
+      applyBtn.disabled = false;
+      applyBtn.textContent = '지금 업데이트';
+    }
+    renderSettingsView();
+  }
+
+  function hideUpdateBanner() {
+    const banner = $('update-banner');
+    if (banner) banner.hidden = true;
+  }
+
+  function applyPendingUpdate() {
+    const worker = waitingWorker || (swRegistration && swRegistration.waiting);
+    if (!worker) {
+      hideUpdateBanner();
+      toast('현재 최신 버전을 사용 중이에요.');
+      return;
+    }
+    updateRequestedByUser = true;
+    const applyBtn = $('update-apply-btn');
+    if (applyBtn) {
+      applyBtn.disabled = true;
+      applyBtn.textContent = '업데이트 적용 중…';
+    }
+    worker.postMessage({ type: 'SKIP_WAITING' });
+  }
+
+  function bindServiceWorkerLifecycle(reg) {
+    swRegistration = reg;
+    if (reg.waiting) {
+      showUpdateBanner(reg.waiting);
+    }
+
+    reg.addEventListener('updatefound', () => {
+      const installing = reg.installing;
+      if (!installing) return;
+
+      installing.addEventListener('statechange', () => {
+        if (installing.state === 'installed') {
+          if (navigator.serviceWorker.controller) {
+            showUpdateBanner(installing);
+          } else {
+            renderSettingsView();
+            toast('오프라인 학습 캐시 준비가 완료되었어요 ✓');
+          }
+        } else if (installing.state === 'activated') {
+          renderSettingsView();
+        }
+      });
+    });
+  }
+
+  async function checkForAppUpdate() {
+    if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) {
+      toast('현재 환경에서는 오프라인 캐시 업데이트를 지원하지 않아요.');
+      return;
+    }
+    if (!navigator.onLine) {
+      toast('오프라인 상태에서는 새 버전을 확인할 수 없어요.');
+      return;
+    }
+    if (waitingWorker || (swRegistration && swRegistration.waiting)) {
+      applyPendingUpdate();
+      return;
+    }
+    if (!swRegistration) {
+      toast('오프라인 캐시가 아직 초기화 중이에요. 잠시 후 다시 시도해 주세요.');
+      return;
+    }
+
+    const checkBtn = $('sw-check-update-btn');
+    if (checkBtn) {
+      checkBtn.disabled = true;
+      checkBtn.textContent = '🔄 업데이트 확인 중…';
+    }
+
+    try {
+      lastUpdateCheckAt = Date.now();
+      await swRegistration.update();
+      if (swRegistration.waiting) {
+        showUpdateBanner(swRegistration.waiting);
+        toast('새 버전이 준비되어 상단 안내를 표시했어요.');
+      } else if (swRegistration.installing) {
+        toast('새 버전을 백그라운드에서 내려받고 있어요…');
+      } else {
+        toast('현재 최신 버전을 사용 중이에요 ✓');
+      }
+    } catch (_) {
+      toast('업데이트 확인 중 문제가 발생했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      renderSettingsView();
+    }
+  }
+
+  function initServiceWorker() {
+    if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) {
+      return;
+    }
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (updateRequestedByUser && !isRefreshingForUpdate) {
+        isRefreshingForUpdate = true;
+        window.location.reload();
+        return;
+      }
+      waitingWorker = null;
+      hideUpdateBanner();
+      renderSettingsView();
+    });
+
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('./sw.js', { updateViaCache: 'none' })
+        .then(reg => {
+          bindServiceWorkerLifecycle(reg);
+          renderSettingsView();
+        })
+        .catch(() => {
+          renderSettingsView();
+        });
+    });
+  }
+
   function renderSettingsView() {
     $('level-select').value = level;
+    const themeSelect = $('theme-select');
+    if (themeSelect) themeSelect.value = themePreference;
     const swStatus = $('sw-status');
-    if (swStatus) {
-      if ('serviceWorker' in navigator) {
-        swStatus.textContent = navigator.onLine
-          ? '정상 작동 중 (오프라인 캐시 준비 완료)'
-          : '오프라인 모드 (캐시된 데이터로 동작 중)';
+    const netBadge = $('net-status-badge');
+    const checkBtn = $('sw-check-update-btn');
+    const hasPendingUpdate = Boolean(waitingWorker || (swRegistration && swRegistration.waiting));
+    const swSupported = 'serviceWorker' in navigator && location.protocol.startsWith('http');
+
+    if (netBadge) {
+      netBadge.classList.remove('is-offline', 'is-update');
+      if (!navigator.onLine) {
+        netBadge.textContent = '오프라인';
+        netBadge.classList.add('is-offline');
+      } else if (hasPendingUpdate) {
+        netBadge.textContent = '업데이트 대기';
+        netBadge.classList.add('is-update');
       } else {
-        swStatus.textContent = '현재 브라우저 환경에서 Service Worker 미지원';
+        netBadge.textContent = '온라인';
       }
+    }
+
+    if (swStatus) {
+      if (!('serviceWorker' in navigator)) {
+        swStatus.textContent = '현재 브라우저 환경에서 Service Worker 미지원';
+      } else if (!location.protocol.startsWith('http')) {
+        swStatus.textContent = '로컬 파일 환경(HTTP/HTTPS 접속 시 오프라인 캐시 활성화)';
+      } else if (hasPendingUpdate) {
+        swStatus.textContent = '새 버전이 캐시되어 적용을 기다리고 있습니다.';
+      } else if (!navigator.onLine) {
+        swStatus.textContent = '오프라인 모드 (캐시된 문제은행으로 학습 가능)';
+      } else if (swRegistration && (swRegistration.active || navigator.serviceWorker.controller)) {
+        swStatus.textContent = '오프라인 캐시 활성화됨 (최신 상태 유지 중)';
+      } else {
+        swStatus.textContent = '오프라인 캐시 준비 중…';
+      }
+    }
+
+    if (checkBtn) {
+      checkBtn.disabled = !swSupported;
+      checkBtn.textContent = hasPendingUpdate
+        ? '✨ 새 버전 지금 적용하기'
+        : '🔄 앱 업데이트 확인';
     }
   }
 
@@ -747,6 +1076,7 @@
         localStorage.setItem('hs_level', level);
         currentVariant = 0;
         customTemplateId = null;
+        activeRetryLogId = null;
         renderAll();
         toast(`${HaruProblemBank.CURRICULUM_PACKS[level].level} 과정으로 전환했어`);
       };
@@ -754,7 +1084,10 @@
 
     // 힌트 토글
     $('hint-btn').onclick = () => {
-      $('hint-box').classList.toggle('show');
+      const isNowShown = $('hint-box').classList.toggle('show');
+      if (isNowShown && !isAnswered) {
+        currentHintUsed = true;
+      }
     };
 
     // 난이도 선택 칩 이벤트
@@ -766,6 +1099,7 @@
           if (currentDifficulty !== newDiff) {
             currentDifficulty = newDiff;
             localStorage.setItem('hs_difficulty', currentDifficulty);
+            activeRetryLogId = null;
             renderHomeView();
             toast(`난이도를 [${newDiff}]으로 변경하여 새로운 문제를 출제했어!`);
           }
@@ -780,8 +1114,10 @@
     // 오늘의 공식 문제로 돌아가기 버튼 (변형 문제 풀이 중일 때)
     $('today-origin-btn').onclick = () => {
       simDateObj = null;
+      isDevSimMode = false;
       currentVariant = 0;
       customTemplateId = null;
+      activeRetryLogId = null;
       renderAll();
       toast('오늘 날짜의 공식 문제로 돌아왔어');
     };
@@ -822,29 +1158,35 @@
     };
 
     $('dev-prev-day').onclick = () => {
-      const d = getActiveDate();
-      d.setDate(d.getDate() - 1);
+      const base = getActiveDate();
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() - 1, 12, 0, 0);
       simDateObj = d;
+      isDevSimMode = formatDateKey(d) !== formatDateKey(new Date());
       currentVariant = 0;
       customTemplateId = null;
+      activeRetryLogId = null;
       renderAll();
       toast(`날짜 이동: ${formatDateKey(d)}`);
     };
 
     $('dev-next-day').onclick = () => {
-      const d = getActiveDate();
-      d.setDate(d.getDate() + 1);
+      const base = getActiveDate();
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, 12, 0, 0);
       simDateObj = d;
+      isDevSimMode = formatDateKey(d) !== formatDateKey(new Date());
       currentVariant = 0;
       customTemplateId = null;
+      activeRetryLogId = null;
       renderAll();
       toast(`날짜 이동: ${formatDateKey(d)}`);
     };
 
     $('dev-today-btn').onclick = () => {
       simDateObj = null;
+      isDevSimMode = false;
       currentVariant = 0;
       customTemplateId = null;
+      activeRetryLogId = null;
       renderAll();
       toast('실제 오늘 날짜로 복귀했어');
     };
@@ -853,8 +1195,10 @@
       if (!e.target.value) return;
       const parts = e.target.value.split('-').map(Number);
       simDateObj = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
+      isDevSimMode = e.target.value !== formatDateKey(new Date());
       currentVariant = 0;
       customTemplateId = null;
+      activeRetryLogId = null;
       renderAll();
       toast(`테스트 날짜 설정: ${e.target.value}`);
     };
@@ -873,9 +1217,39 @@
       localStorage.setItem('hs_level', level);
       currentVariant = 0;
       customTemplateId = null;
+      activeRetryLogId = null;
       renderAll();
       toast('학습 수준을 변경했어');
     };
+
+    const themeSelect = $('theme-select');
+    if (themeSelect) {
+      themeSelect.onchange = e => {
+        themePreference = normalizeTheme(e.target.value);
+        localStorage.setItem('hs_theme', themePreference);
+        applyTheme(themePreference);
+        const labelMap = {
+          system: '시스템 설정 따름',
+          light: '라이트 모드',
+          dark: '다크 모드'
+        };
+        toast(`화면 테마를 [${labelMap[themePreference]}]로 변경했어`);
+      };
+    }
+
+    if (typeof window.matchMedia === 'function') {
+      const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
+      const handleMediaChange = () => {
+        if (themePreference === 'system') {
+          applyTheme('system');
+        }
+      };
+      if (typeof darkMedia.addEventListener === 'function') {
+        darkMedia.addEventListener('change', handleMediaChange);
+      } else if (typeof darkMedia.addListener === 'function') {
+        darkMedia.addListener(handleMediaChange);
+      }
+    }
 
     $('frame-mode-btn').onclick = () => {
       document.body.classList.toggle('mobile-frame-mode');
@@ -914,6 +1288,7 @@
         localStorage.removeItem('hs_variation_count');
         currentVariant = 0;
         customTemplateId = null;
+        activeRetryLogId = null;
         renderAll();
         toast('모든 학습 기록을 초기화했어');
       }
@@ -941,14 +1316,46 @@
       }
     };
 
-    // Service Worker 등록
-    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      });
+    // PWA 업데이트 배너 및 네트워크 상태 이벤트
+    const applyUpdateBtn = $('update-apply-btn');
+    if (applyUpdateBtn) applyUpdateBtn.onclick = applyPendingUpdate;
+
+    const dismissUpdateBtn = $('update-dismiss-btn');
+    if (dismissUpdateBtn) {
+      dismissUpdateBtn.onclick = () => {
+        hideUpdateBanner();
+        toast('설정 탭에서 언제든 업데이트를 적용할 수 있어요.');
+      };
     }
+
+    const checkUpdateBtn = $('sw-check-update-btn');
+    if (checkUpdateBtn) checkUpdateBtn.onclick = checkForAppUpdate;
+
+    window.addEventListener('online', () => {
+      renderSettingsView();
+      toast('인터넷에 다시 연결되었어요.');
+    });
+
+    window.addEventListener('offline', () => {
+      renderSettingsView();
+      toast('오프라인 모드로 전환되었어요. 캐시된 문제로 계속 학습할 수 있어요.');
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!swRegistration || !navigator.onLine) return;
+      const now = Date.now();
+      if (now - lastUpdateCheckAt >= 30 * 60 * 1000) {
+        lastUpdateCheckAt = now;
+        swRegistration.update().catch(() => {});
+      }
+    });
+
+    // Service Worker 등록 및 생명주기 연동
+    initServiceWorker();
   }
 
+  applyTheme(themePreference);
   initEvents();
   renderAll();
 })();

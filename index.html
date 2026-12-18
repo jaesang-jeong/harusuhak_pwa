@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f6f7f1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" id="theme-color-meta" content="#f6f7f1">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="하루수학">
@@ -33,6 +34,18 @@
           </button>
         </div>
       </header>
+
+      <!-- 새 버전 PWA 업데이트 안내 배너 -->
+      <div class="update-banner" id="update-banner" role="status" aria-live="polite" hidden>
+        <div class="update-banner-text">
+          <strong>새 버전이 준비되었어요</strong>
+          <span>풀이를 마친 뒤 업데이트하면 최신 문제은행과 기능이 반영됩니다.</span>
+        </div>
+        <div class="update-banner-actions">
+          <button type="button" class="update-apply-btn" id="update-apply-btn">지금 업데이트</button>
+          <button type="button" class="update-dismiss-btn" id="update-dismiss-btn" aria-label="업데이트 안내 닫기">나중에</button>
+        </div>
+      </div>
 
       <!-- 웹브라우저 개발/테스트 환경 워크벤치 (날짜 시뮬레이터 + 변수 변형 테스트 + 모바일 프레임) -->
       <aside class="dev-workbench" id="dev-workbench" aria-label="웹브라우저 개발 테스트 도구">
@@ -85,7 +98,7 @@
         <!-- 주간 개념 및 요일별 스탬프 카드 -->
         <section class="week-card">
           <div class="week-top">
-            <span class="eyebrow" style="color:#c8cdc3">CURRICULUM FOCUS</span>
+            <span class="eyebrow hero-eyebrow">CURRICULUM FOCUS</span>
             <span class="pill" id="level-pill">중등 수학</span>
           </div>
           <h2 id="concept-title">방정식·함수·도형과 대수의 핵심</h2>
@@ -222,9 +235,10 @@
           </div>
         </div>
 
-        <div class="bank-filter-bar">
-          <button type="button" class="filter-chip active" data-history-filter="all">전체 풀이 기록</button>
-          <button type="button" class="filter-chip" data-history-filter="wrong">오답 노트만 보기</button>
+        <div class="bank-filter-bar" role="tablist" aria-label="풀이 기록 필터">
+          <button type="button" class="filter-chip active" data-history-filter="all" id="history-filter-all">전체 풀이 기록</button>
+          <button type="button" class="filter-chip" data-history-filter="wrong" id="history-filter-wrong">미해결 오답</button>
+          <button type="button" class="filter-chip" data-history-filter="resolved" id="history-filter-resolved">복습 완료</button>
         </div>
 
         <div class="history-list" id="history-list"></div>
@@ -253,14 +267,31 @@
         </div>
 
         <div class="settings-card">
+          <h4>🎨 화면 테마 (다크 / 라이트)</h4>
+          <label for="theme-select">화면 밝기 모드 선택</label>
+          <select id="theme-select">
+            <option value="system">시스템 설정 따름 (자동)</option>
+            <option value="light">라이트 모드 (밝은 학습지)</option>
+            <option value="dark">다크 모드 (어두운 학습지)</option>
+          </select>
+          <p class="small-note">
+            기기의 다크 모드 설정에 자동으로 맞추거나 원하는 밝기 테마로 고정할 수 있습니다.
+          </p>
+        </div>
+
+        <div class="settings-card">
           <h4>📲 모바일 앱 설치 (PWA) 및 개발자 뷰</h4>
           <div class="toggle-row">
             <div>
               <strong style="font-size:13px">오프라인 캐시 상태</strong>
               <div class="small-note" id="sw-status">확인 중…</div>
             </div>
+            <span class="net-badge" id="net-status-badge">온라인</span>
           </div>
           <div style="display:grid;gap:8px;margin-top:12px">
+            <button type="button" class="secondary-btn" id="sw-check-update-btn">
+              🔄 앱 업데이트 확인
+            </button>
             <button type="button" class="primary" id="pwa-install-btn">
               📲 모바일 홈 화면에 앱 설치 안내 / 실행
             </button>
@@ -279,7 +310,7 @@
             <button type="button" class="secondary-btn" id="export-btn">
               📥 학습 기록 JSON 백업 다운로드
             </button>
-            <button type="button" class="secondary-btn" id="reset-btn" style="color:#9e2a1b;border-color:#f1c2bc;background:#fff5f3">
+            <button type="button" class="secondary-btn danger-btn" id="reset-btn">
               🗑️ 학습 기록 및 오답노트 전체 초기화
             </button>
           </div>
