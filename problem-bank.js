@@ -1218,7 +1218,7 @@
 
             const correct = `${mixedStr}`;
             const distractors = [
-              { text: `${bottles / g}/${totalLit / g}L`, reason: '나누는 수(병의 수)와 나누어지는 수(물의 양)의 분자·분모를 거꾸로 놓은 오답입니다.' },
+              { text: `${formatFraction(bottles, totalLit)}L`, reason: '나누는 수(병의 수)와 나누어지는 수(물의 양)의 분자·분모를 거꾸로 놓은 오답입니다.' },
               { text: `${mixedFrac(whole, wrongRem, bottles)}L`, reason: '가분수를 대분수로 고치는 과정에서 나머지를 잘못 구한 오답입니다.' },
               { text: `${whole + 1}L`, reason: '나머지 분수 부분을 무시하고 몫을 올림해 정수로 계산한 오답입니다.' },
               { text: `${Math.max(1, whole - 1)}L`, reason: '나눗셈의 몫을 실제보다 작게 어림한 오답입니다.' }

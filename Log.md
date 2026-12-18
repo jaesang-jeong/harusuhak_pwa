@@ -121,6 +121,63 @@
 3. 미해결 / 제안:
 - 실제 브라우저에서 `index.html` 로드 후 오답 선택·해설 카드·오답노트 화면 수동 확인 권장
 
+## 2026-12-15 08:08 — 오답노트 복습 완료(정복) 자동 추적, 3단 필터 분리 및 자력 풀이 기록 도입
+
+[DONE]
+1. 수정 파일:
+- index.html : `#view-history` 필터 바 : `전체 풀이 기록` / `미해결 오답` / `복습 완료` 3단 필터 마크업 추가
+- styles.css : `.history-item` 영역 : 복습 완료 상태 카드, 자력 풀이/힌트 참고 메타 배지 및 개별 삭제 버튼 스타일 추가
+- app.js : 상태 변수, `renderHomeView`, `handleCheckAnswer`, `renderCurriculumBankView`, `renderHistoryView`, `initEvents` : 오답 재도전 출처 추적·정답 시 자동 `resolved` 전환, `hintUsed` 기록, 3단 필터 건수 표시 및 개별 기록 삭제 구현
+2. 검증:
+- node --check app.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 node -e 목 DOM/localStorage 검증 → 레거시 로그 하위 호환, 개별 삭제, 힌트 열람 오답(`hintUsed: true`), 오답 재도전 정답 시 자동 `resolved: true` 전환 및 자력 풀이(`hintUsed: false`) 표시, 3단 필터 카운트·렌더링 확인
+3. 미해결 / 제안:
+- 실제 브라우저에서 `index.html` 로드 후 `기록·오답` 탭 3단 필터 및 재도전 복습 흐름 수동 확인 권장
+
+## 2026-12-18 07:45 — PR #7 브랜치 최신 main 병합(충돌 해소) 및 main problem-bank.js 병합 손상 복구
+
+[DONE]
+1. 수정 파일:
+- Log.md : `origin/main` 병합 충돌 해소 — main 의 12-12/12-13/12-14 이력은 그대로 두고 PR #7 의 12-15 이력을 파일 끝에 append
+- app.js : 병합 충돌 해소 — `handleCheckAnswer` 의 practiceLog 항목에 `selectedReason`(main) 과 `hintUsed`(PR #7) 를 함께 기록, `renderHistoryView` 기록 카드에 실수 원인 줄(main) 과 자력 풀이/힌트 참고 배지·개별 삭제 버튼(PR #7) 을 함께 렌더
+- styles.css : 병합 충돌 해소 — `.history-item-meta`·`.history-item-actions`·`.history-delete-btn`(PR #7) 과 `.history-reason`(main) 규칙을 모두 유지
+- problem-bank.js : main(c38f98b) 에 남아 있던 이전 병합(PR #5·#6) 손상 복구 — `buildChoiceSet()` 의 동일 스코프 `candidate` 중복 선언(파싱 실패)을 reason 객체 보기·동치 보기 중복 차단·폴백을 모두 살린 단일 구현으로 정리, BAS-03[하]·BAS-08[하/중]·HIG-03[상]·HIG-08[중] 템플릿의 중복 선언·미종료 배열·`steps` 누락 쉼표 정리
+2. 검증:
+- node --check problem-bank.js / app.js / sw.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1,568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 node -e 전수 점검 (56유형 × [하/중/상] × 200시드 = 33,600문항) → 보기 4개·보기 중복 0건·`optionReasons` 길이 일치·`[object Object]`/`undefined`/`NaN` 노출 0건
+3. 미해결 / 제안:
+- 실제 브라우저에서 `index.html` 로드 후 `기록·오답` 탭 3단 필터·재도전 흐름과 복소수·분수 보기 표기 수동 확인 권장
+- main 의 문제은행 손상은 PR #5·#6 병합 시점(0ad8b5f, f697cc6)에 들어온 것이므로, 어느 PR 이든 main 에 병합되면 함께 복구됨
+
+## 2026-12-16 08:08 — 시스템 연동 다크/라이트 테마 및 시맨틱 컬러 토큰 도입
+
+[DONE]
+1. 수정 파일:
+- index.html : `<head>` 메타, `.week-card`, `#view-settings` : `color-scheme`/`#theme-color-meta` 메타 보강, 화면 테마 선택 카드(`#theme-select`) 추가 및 인라인 색상 클래스(`hero-eyebrow`, `danger-btn`) 치환
+- styles.css : `:root`, 다크 테마 토큰, 각 컴포넌트 색상 규칙 : 라이트/다크 시맨틱 컬러 토큰 체계 및 `@media (prefers-color-scheme: dark)`·`:root[data-theme]` 연동 도입, 컴포넌트 하드코딩 색상 토큰화
+- app.js : 테마 상태/적용 함수, `renderHomeView`, `showSolutionFeedback`, `renderSettingsView`, `initEvents` : `hs_theme` 저장·시스템 다크모드 연동·`theme-color` 동기화 및 인라인 색상 클래스화
+2. 검증:
+- node --check app.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 node -e 검증 → `styles.css` 중괄호 균형(160/160)·다크 토큰·라이트 전용 하드코딩 제거 확인, 목 DOM에서 `system`→`dark`→`light` 테마 전환 시 `data-theme`, `hs_theme`, `#theme-color-meta`, `#variant-tag` 클래스 정상 동작 확인
+3. 미해결 / 제안:
+- 실제 브라우저에서 `index.html` 로드 후 다크/라이트/시스템 테마 전환 및 PWA 상태바 색상 반영 수동 확인 권장
+
+## 2026-12-18 07:52 — PR #8 브랜치 최신 main 병합(충돌 해소) 및 main problem-bank.js 병합 손상 복구
+
+[DONE]
+1. 수정 파일:
+- Log.md : `origin/main` 병합 충돌 해소 — main 의 12-12/12-13/12-14 이력은 그대로 두고 PR #8 의 12-16 이력을 파일 끝에 append
+- app.js·index.html·styles.css : 자동 병합 결과 확인 — 테마 상태/`hs_theme`·테마 선택 카드·`data-theme`/`prefers-color-scheme` 토큰(PR #8)과 업데이트 배너·네트워크 배지·기록 3단 필터·오개념 진단(main)이 모두 유지됨. `styles.css` 중괄호 균형 183/183, 남은 하드코딩 색상은 개발 패널·난이도 칩 등 의도된 17개 규칙뿐
+- problem-bank.js : main(c38f98b) 에 남아 있던 이전 병합(PR #5·#6) 손상 복구 — `buildChoiceSet()` 의 동일 스코프 `candidate` 중복 선언(파싱 실패)을 reason 객체 보기·동치 보기 중복 차단·폴백을 모두 살린 단일 구현으로 정리, BAS-03[하]·BAS-08[하/중]·HIG-03[상]·HIG-08[중] 템플릿의 중복 선언·미종료 배열·`steps` 누락 쉼표 정리
+2. 검증:
+- node --check problem-bank.js / app.js / sw.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1,568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+3. 미해결 / 제안:
+- 실제 브라우저에서 `index.html` 로드 후 시스템/다크/라이트 테마 전환과 새로 추가된 기록 카드·업데이트 배너의 다크 모드 표시 수동 확인 권장
+
 ## 2026-12-17 08:08 — 한국어 동적 조사(받침) 유틸 도입 및 성취기준 코드 오류 정정
 
 [DONE]
