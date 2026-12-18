@@ -36,6 +36,7 @@
   let isDevSimMode = false; // 개발 시뮬레이터/미래 날짜 격리 여부 (실제 기록 미저장)
   let currentVariant = 0; // 0이면 오늘의 공식 문제, 1 이상이면 숫자 변형 연습 문제
   let currentDifficulty = normalizeDifficulty(localStorage.getItem('hs_difficulty')); // '하' | '중' | '상'
+  let themePreference = normalizeTheme(localStorage.getItem('hs_theme')); // 'system' | 'light' | 'dark'
   let customTemplateId = null; // 교육과정 문제은행에서 특정 유형을 직접 선택한 경우
   let activeRetryLogId = null; // 오답노트에서 재도전 중인 원본 practiceLog 항목 ID
   let currentHintUsed = false; // 현재 문제 제출 전 힌트 열람 여부
@@ -62,6 +63,33 @@
     if (diff === '하' || diff === 'easy' || diff === 'low') return '하';
     if (diff === '상' || diff === 'hard' || diff === 'high') return '상';
     return '중';
+  }
+
+  function normalizeTheme(theme) {
+    if (theme === 'light' || theme === 'dark') return theme;
+    return 'system';
+  }
+
+  function isDarkThemeActive(pref = themePreference) {
+    if (pref === 'dark') return true;
+    if (pref === 'light') return false;
+    return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+
+  function applyTheme(pref = themePreference) {
+    themePreference = normalizeTheme(pref);
+    const root = document.documentElement;
+    if (root) {
+      if (themePreference === 'system') {
+        root.removeAttribute('data-theme');
+      } else {
+        root.setAttribute('data-theme', themePreference);
+      }
+    }
+    const meta = $('theme-color-meta') || document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', isDarkThemeActive(themePreference) ? '#151814' : '#f6f7f1');
+    }
   }
 
   function escapeHtml(value) {
@@ -328,16 +356,13 @@
     const varTag = $('variant-tag');
     if (currentVariant === 0 && !customTemplateId) {
       varTag.textContent = '오늘의 공식 문제';
-      varTag.style.background = '#e8f5e9';
-      varTag.style.color = '#1b5e20';
+      varTag.className = 'variant-tag is-official';
     } else if (activeRetryLogId) {
       varTag.textContent = `오답 복습 재도전 #${currentVariant + 1}`;
-      varTag.style.background = '#fff2ef';
-      varTag.style.color = '#9e2a1b';
+      varTag.className = 'variant-tag is-retry';
     } else {
       varTag.textContent = `변형 출제 #${currentVariant + 1}`;
-      varTag.style.background = '#eef2ff';
-      varTag.style.color = '#3730a3';
+      varTag.className = 'variant-tag is-variation';
     }
 
     $('question-text').textContent = currentProblem.question;
@@ -455,7 +480,7 @@
       <div class="std-summary-box">
         <strong>📌 한국 교육과정 성취기준 ${escapeHtml(problem.standardCode)}</strong><br>
         ${escapeHtml(problem.standardName)}<br>
-        <span style="color:#555b51">💡 같은 유형을 숫자를 바꿔 한 번 더 풀어보면 개념이 완벽히 내 것이 돼!</span>
+        <span class="std-summary-tip">💡 같은 유형을 숫자를 바꿔 한 번 더 풀어보면 개념이 완벽히 내 것이 돼!</span>
       </div>
     `;
   }
@@ -943,6 +968,8 @@
 
   function renderSettingsView() {
     $('level-select').value = level;
+    const themeSelect = $('theme-select');
+    if (themeSelect) themeSelect.value = themePreference;
     const swStatus = $('sw-status');
     const netBadge = $('net-status-badge');
     const checkBtn = $('sw-check-update-btn');
@@ -1164,6 +1191,35 @@
       toast('학습 수준을 변경했어');
     };
 
+    const themeSelect = $('theme-select');
+    if (themeSelect) {
+      themeSelect.onchange = e => {
+        themePreference = normalizeTheme(e.target.value);
+        localStorage.setItem('hs_theme', themePreference);
+        applyTheme(themePreference);
+        const labelMap = {
+          system: '시스템 설정 따름',
+          light: '라이트 모드',
+          dark: '다크 모드'
+        };
+        toast(`화면 테마를 [${labelMap[themePreference]}]로 변경했어`);
+      };
+    }
+
+    if (typeof window.matchMedia === 'function') {
+      const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
+      const handleMediaChange = () => {
+        if (themePreference === 'system') {
+          applyTheme('system');
+        }
+      };
+      if (typeof darkMedia.addEventListener === 'function') {
+        darkMedia.addEventListener('change', handleMediaChange);
+      } else if (typeof darkMedia.addListener === 'function') {
+        darkMedia.addListener(handleMediaChange);
+      }
+    }
+
     $('frame-mode-btn').onclick = () => {
       document.body.classList.toggle('mobile-frame-mode');
       const isFrame = document.body.classList.contains('mobile-frame-mode');
@@ -1268,6 +1324,7 @@
     initServiceWorker();
   }
 
+  applyTheme(themePreference);
   initEvents();
   renderAll();
 })();
