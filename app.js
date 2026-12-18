@@ -29,7 +29,7 @@
   let activeTab = 'home'; // 'home' | 'curriculum' | 'history' | 'settings'
   let bankFilter = 'all';
   let bankSearchQuery = '';
-  let historyFilter = 'all'; // 'all' | 'wrong'
+  let historyFilter = 'all'; // 'all' | 'wrong' | 'resolved'
 
   // 개발/테스트용 날짜 시뮬레이션 오프셋 (기본 0 = 실제 오늘)
   let simDateObj = null; // null이면 실제 오늘 날짜 사용
@@ -37,6 +37,8 @@
   let currentVariant = 0; // 0이면 오늘의 공식 문제, 1 이상이면 숫자 변형 연습 문제
   let currentDifficulty = normalizeDifficulty(localStorage.getItem('hs_difficulty')); // '하' | '중' | '상'
   let customTemplateId = null; // 교육과정 문제은행에서 특정 유형을 직접 선택한 경우
+  let activeRetryLogId = null; // 오답노트에서 재도전 중인 원본 practiceLog 항목 ID
+  let currentHintUsed = false; // 현재 문제 제출 전 힌트 열람 여부
 
   let currentProblem = null;
   let selectedOption = null;
@@ -286,6 +288,7 @@
         }
         currentVariant = 0;
         customTemplateId = null;
+        activeRetryLogId = null;
         renderAll();
         toast(isSimulatorIsolated()
           ? `${DAY_NAMES[i]}요일 (${targetKey}) 미리보기(기록 미저장)`
@@ -327,6 +330,10 @@
       varTag.textContent = '오늘의 공식 문제';
       varTag.style.background = '#e8f5e9';
       varTag.style.color = '#1b5e20';
+    } else if (activeRetryLogId) {
+      varTag.textContent = `오답 복습 재도전 #${currentVariant + 1}`;
+      varTag.style.background = '#fff2ef';
+      varTag.style.color = '#9e2a1b';
     } else {
       varTag.textContent = `변형 출제 #${currentVariant + 1}`;
       varTag.style.background = '#eef2ff';
@@ -336,6 +343,7 @@
     $('question-text').textContent = currentProblem.question;
 
     // 힌트 초기화
+    currentHintUsed = false;
     $('hint-box').classList.remove('show');
     $('hint-box').textContent = `💡 힌트: ${currentProblem.hint}`;
 
@@ -498,7 +506,22 @@
       localStorage.setItem('hs_variation_count', String(variationSolvedCount));
     }
 
-    // 2) 상세 풀이 로그(오답노트 및 학습 이력용) 저장
+    // 2) 오답노트 재도전 성공 시 원본 미해결 오답을 복습 완료 상태로 전환
+    let resolvedWrongEntry = false;
+    if (isCorrect && activeRetryLogId) {
+      const targetEntry = practiceLog.find(
+        entry => entry && entry.id === activeRetryLogId && !entry.isCorrect
+      );
+      if (targetEntry && !targetEntry.resolved) {
+        targetEntry.resolved = true;
+        targetEntry.resolvedAt = new Date().toISOString();
+        targetEntry.resolvedDateKey = dKey;
+        resolvedWrongEntry = true;
+      }
+      activeRetryLogId = null;
+    }
+
+    // 3) 상세 풀이 로그(오답노트 및 학습 이력용) 저장
     practiceLog.unshift({
       id: Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       dateKey: dKey,
@@ -517,7 +540,8 @@
       selectedReason: (!isCorrect && Array.isArray(currentProblem.optionReasons) && currentProblem.optionReasons[selectedOption])
         ? currentProblem.optionReasons[selectedOption]
         : '',
-      isCorrect
+      isCorrect,
+      hintUsed: currentHintUsed
     });
     if (practiceLog.length > 100) practiceLog = practiceLog.slice(0, 100);
     localStorage.setItem('hs_practice_log', JSON.stringify(practiceLog));
@@ -546,7 +570,11 @@
     }
 
     renderHistoryView();
-    toast(isCorrect ? '정답입니다! 훌륭해요 🎯' : '해설을 읽고 변형 문제로 복습해 보세요 💪');
+    toast(
+      resolvedWrongEntry
+        ? '오답 복습 완료! 해당 오답이 복습 완료로 정리되었어요 ✓'
+        : (isCorrect ? '정답입니다! 훌륭해요 🎯' : '해설을 읽고 변형 문제로 복습해 보세요 💪')
+    );
   }
 
   function generateNewVariation() {
@@ -638,6 +666,7 @@
         level = targetLevel;
         localStorage.setItem('hs_level', level);
         customTemplateId = tId;
+        activeRetryLogId = null;
         currentVariant = action === 'mutate-template' ? Math.floor(Math.random() * 50) + 1 : 0;
 
         setTab('home');
@@ -655,27 +684,45 @@
     const totalLogged = practiceLog.length;
     const correctLogged = practiceLog.filter(item => item.isCorrect).length;
     const accuracy = totalLogged > 0 ? Math.round((correctLogged / totalLogged) * 100) : 0;
+    const unresolvedWrongCount = practiceLog.filter(item => !item.isCorrect && !item.resolved).length;
+    const resolvedWrongCount = practiceLog.filter(item => !item.isCorrect && Boolean(item.resolved)).length;
 
     $('stat-streak').textContent = `${calcStreak()}일`;
     $('stat-daily').textContent = `${totalDaily}회`;
     $('stat-variation').textContent = `${variationSolvedCount}회`;
     $('stat-accuracy').textContent = `${accuracy}%`;
 
+    const allFilterBtn = $('history-filter-all');
+    const wrongFilterBtn = $('history-filter-wrong');
+    const resolvedFilterBtn = $('history-filter-resolved');
+    if (allFilterBtn) allFilterBtn.textContent = `전체 풀이 기록 (${totalLogged})`;
+    if (wrongFilterBtn) wrongFilterBtn.textContent = `미해결 오답 (${unresolvedWrongCount})`;
+    if (resolvedFilterBtn) resolvedFilterBtn.textContent = `복습 완료 (${resolvedWrongCount})`;
+
     document.querySelectorAll('.filter-chip[data-history-filter]').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.historyFilter === historyFilter);
     });
 
     const listEl = $('history-list');
-    const filtered = historyFilter === 'wrong'
-      ? practiceLog.filter(item => !item.isCorrect)
-      : practiceLog;
+    let filtered = practiceLog;
+    if (historyFilter === 'wrong') {
+      filtered = practiceLog.filter(item => !item.isCorrect && !item.resolved);
+    } else if (historyFilter === 'resolved') {
+      filtered = practiceLog.filter(item => !item.isCorrect && Boolean(item.resolved));
+    }
 
     if (filtered.length === 0) {
+      let emptyMsg = '아직 풀이 기록이 없어요. 오늘의 문제를 풀어 첫 기록을 남겨 보세요!';
+      if (historyFilter === 'wrong') {
+        emptyMsg = resolvedWrongCount > 0
+          ? '🎉 미해결 오답이 모두 정리되었어요! 복습 완료 탭에서 정복한 문제를 확인할 수 있어요.'
+          : '🎉 아직 기록된 미해결 오답이 없어요! 문제를 풀고 틀린 문제가 생기면 이곳에서 변형 문제로 복습할 수 있어요.';
+      } else if (historyFilter === 'resolved') {
+        emptyMsg = '아직 복습 완료된 오답이 없어요. 미해결 오답에서 숫자 바꾼 유사 문제에 성공하면 이곳에 기록돼요.';
+      }
       listEl.innerHTML = `
         <div class="history-item" style="text-align:center;color:var(--muted);padding:28px 16px">
-          ${historyFilter === 'wrong'
-            ? '🎉 아직 기록된 오답이 없어요! 문제를 풀고 틀린 문제가 생기면 이곳에서 변형 문제로 복습할 수 있어요.'
-            : '아직 풀이 기록이 없어요. 오늘의 문제를 풀어 첫 기록을 남겨 보세요!'}
+          ${emptyMsg}
         </div>
       `;
       return;
@@ -684,23 +731,41 @@
     listEl.innerHTML = filtered
       .map(item => {
         const diffTag = item.difficultyLevel ? ` [${escapeHtml(normalizeDifficulty(item.difficultyLevel))}]` : '';
+        const isResolved = !item.isCorrect && Boolean(item.resolved);
+        const statusClass = item.isCorrect ? 'ok' : (isResolved ? 'resolved' : 'no');
+        const statusLabel = item.isCorrect ? '정답 ✓' : (isResolved ? '복습 완료 ✓' : '오답 ✗');
+        const hintBadge = typeof item.hintUsed === 'boolean'
+          ? `<span class="meta-pill ${item.hintUsed ? 'hint-used' : 'self-solved'}">${item.hintUsed ? '힌트 참고' : '자력 풀이'}</span>`
+          : '';
+        const resolvedNote = isResolved && item.resolvedDateKey
+          ? ` · ${escapeHtml(item.resolvedDateKey)} 재도전 완료`
+          : '';
+        const retryLabel = (!item.isCorrect && !isResolved)
+          ? '🔄 숫자 바꿔 오답 다시 도전'
+          : '🔄 숫자 바꿔 유사 문제 연습';
         return `
-        <div class="history-item">
+        <div class="history-item${isResolved ? ' is-resolved' : ''}">
           <div class="history-item-head">
             <span>${escapeHtml(item.dateKey)} · <strong>${escapeHtml(item.standardCode)}</strong> ${escapeHtml(item.unit)}${diffTag}</span>
-            <span class="status-pill ${item.isCorrect ? 'ok' : 'no'}">
-              ${item.isCorrect ? '정답 ✓' : '오답 ✗'}
+            <span class="history-pills">
+              ${hintBadge}
+              <span class="status-pill ${statusClass}">
+                ${statusLabel}
+              </span>
             </span>
           </div>
           <div class="history-q">${escapeHtml(item.question)}</div>
-          <div style="font-size:12px;color:var(--muted);margin-bottom:10px">
+          <div class="history-item-meta">
             내 선택: <strong>${escapeHtml(item.selectedText)}</strong>
-            ${!item.isCorrect ? ` | 정답: <strong style="color:var(--correct-ink)">${escapeHtml(item.correctText)}</strong>` : ''}
+            ${!item.isCorrect ? ` | 정답: <strong style="color:var(--correct-ink)">${escapeHtml(item.correctText)}</strong>` : ''}${resolvedNote}
+          </div>
+          <div class="history-item-actions">
+            <button type="button" class="small-action-btn" data-retry-log-id="${escapeHtml(item.id || '')}" data-retry-unresolved="${(!item.isCorrect && !isResolved) ? 'true' : 'false'}" data-retry-level="${escapeHtml(item.level || '')}" data-retry-id="${escapeHtml(item.templateId || '')}" data-retry-diff="${escapeHtml(item.difficultyLevel || '')}">
+              ${retryLabel}
+            </button>
+            ${item.id ? `<button type="button" class="history-delete-btn" data-delete-log-id="${escapeHtml(item.id)}" aria-label="이 풀이 기록 삭제">삭제</button>` : ''}
           </div>
           ${!item.isCorrect && item.selectedReason ? `<div class="history-reason">🔍 실수 원인: ${escapeHtml(item.selectedReason)}</div>` : ''}
-          <button type="button" class="small-action-btn" data-retry-level="${escapeHtml(item.level || '')}" data-retry-id="${escapeHtml(item.templateId || '')}" data-retry-diff="${escapeHtml(item.difficultyLevel || '')}">
-            🔄 숫자 바꿔 유사 문제로 다시 도전
-          </button>
         </div>
       `;
       })
@@ -717,11 +782,28 @@
           currentDifficulty = normalizeDifficulty(btn.dataset.retryDiff);
           localStorage.setItem('hs_difficulty', currentDifficulty);
         }
+        activeRetryLogId = (btn.dataset.retryUnresolved === 'true' && btn.dataset.retryLogId)
+          ? btn.dataset.retryLogId
+          : null;
         customTemplateId = btn.dataset.retryId;
         currentVariant = Math.floor(Math.random() * 90) + 1;
         setTab('home');
         renderAll();
-        toast('오답 복습용 숫자 변형 문제를 생성했어!');
+        toast(activeRetryLogId ? '오답 복습용 숫자 변형 문제를 생성했어!' : '유사한 숫자 변형 문제를 생성했어!');
+      };
+    });
+
+    listEl.querySelectorAll('button[data-delete-log-id]').forEach(btn => {
+      btn.onclick = () => {
+        const deleteId = btn.dataset.deleteLogId;
+        if (!deleteId) return;
+        practiceLog = practiceLog.filter(entry => entry && entry.id !== deleteId);
+        localStorage.setItem('hs_practice_log', JSON.stringify(practiceLog));
+        if (activeRetryLogId === deleteId) {
+          activeRetryLogId = null;
+        }
+        renderHistoryView();
+        toast('풀이 기록을 삭제했어요');
       };
     });
   }
@@ -936,6 +1018,7 @@
         localStorage.setItem('hs_level', level);
         currentVariant = 0;
         customTemplateId = null;
+        activeRetryLogId = null;
         renderAll();
         toast(`${HaruProblemBank.CURRICULUM_PACKS[level].level} 과정으로 전환했어`);
       };
@@ -943,7 +1026,10 @@
 
     // 힌트 토글
     $('hint-btn').onclick = () => {
-      $('hint-box').classList.toggle('show');
+      const isNowShown = $('hint-box').classList.toggle('show');
+      if (isNowShown && !isAnswered) {
+        currentHintUsed = true;
+      }
     };
 
     // 난이도 선택 칩 이벤트
@@ -955,6 +1041,7 @@
           if (currentDifficulty !== newDiff) {
             currentDifficulty = newDiff;
             localStorage.setItem('hs_difficulty', currentDifficulty);
+            activeRetryLogId = null;
             renderHomeView();
             toast(`난이도를 [${newDiff}]으로 변경하여 새로운 문제를 출제했어!`);
           }
@@ -972,6 +1059,7 @@
       isDevSimMode = false;
       currentVariant = 0;
       customTemplateId = null;
+      activeRetryLogId = null;
       renderAll();
       toast('오늘 날짜의 공식 문제로 돌아왔어');
     };
@@ -1018,6 +1106,7 @@
       isDevSimMode = formatDateKey(d) !== formatDateKey(new Date());
       currentVariant = 0;
       customTemplateId = null;
+      activeRetryLogId = null;
       renderAll();
       toast(`날짜 이동: ${formatDateKey(d)}`);
     };
@@ -1029,6 +1118,7 @@
       isDevSimMode = formatDateKey(d) !== formatDateKey(new Date());
       currentVariant = 0;
       customTemplateId = null;
+      activeRetryLogId = null;
       renderAll();
       toast(`날짜 이동: ${formatDateKey(d)}`);
     };
@@ -1038,6 +1128,7 @@
       isDevSimMode = false;
       currentVariant = 0;
       customTemplateId = null;
+      activeRetryLogId = null;
       renderAll();
       toast('실제 오늘 날짜로 복귀했어');
     };
@@ -1049,6 +1140,7 @@
       isDevSimMode = e.target.value !== formatDateKey(new Date());
       currentVariant = 0;
       customTemplateId = null;
+      activeRetryLogId = null;
       renderAll();
       toast(`테스트 날짜 설정: ${e.target.value}`);
     };
@@ -1067,6 +1159,7 @@
       localStorage.setItem('hs_level', level);
       currentVariant = 0;
       customTemplateId = null;
+      activeRetryLogId = null;
       renderAll();
       toast('학습 수준을 변경했어');
     };
@@ -1108,6 +1201,7 @@
         localStorage.removeItem('hs_variation_count');
         currentVariant = 0;
         customTemplateId = null;
+        activeRetryLogId = null;
         renderAll();
         toast('모든 학습 기록을 초기화했어');
       }

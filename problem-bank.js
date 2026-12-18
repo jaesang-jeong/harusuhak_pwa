@@ -272,26 +272,7 @@
   }
 
   function buildChoiceSet(rng, correct, distractors, fallbackGenerator) {
-    const correctStr = String(correct);
-    const unique = [correctStr];
-    const seenKeys = new Set();
-    const correctKey = parseCanonicalNumericKey(correctStr);
-    if (correctKey) seenKeys.add(correctKey);
-
-    function tryAdd(rawCandidate) {
-      const s = String(rawCandidate);
-      if (!s || unique.includes(s)) return false;
-      const key = parseCanonicalNumericKey(s);
-      if (key) {
-        if (seenKeys.has(key)) return false;
-        seenKeys.add(key);
-      }
-      unique.push(s);
-      return true;
-    }
-
-    for (const d of distractors) {
-      tryAdd(d);
+    // 병합 정리: reason 을 담는 객체형 보기(PR #4)와 동치 보기 중복 차단·폴백(PR #5)을 함께 유지한다.
     const norm = (s) => String(s).replace(/ {2,}/g, ' ').trim();
     const normalizeChoice = (item) => {
       if (item && typeof item === 'object' && !Array.isArray(item)) {
@@ -306,17 +287,27 @@
     const correctEntry = normalizeChoice(correct);
     const correctStr = correctEntry.text;
     const unique = [correctEntry];
+    const seenKeys = new Set();
+    const correctKey = parseCanonicalNumericKey(correctStr);
+    if (correctKey) seenKeys.add(correctKey);
 
-    for (const d of distractors) {
-      const entry = normalizeChoice(d);
-      if (entry.text && !unique.some((u) => u.text === entry.text)) {
-        unique.push(entry);
+    function tryAdd(rawCandidate) {
+      const entry = normalizeChoice(rawCandidate);
+      if (!entry.text) return false;
+      if (unique.some((u) => u.text === entry.text)) return false;
+      const key = parseCanonicalNumericKey(entry.text);
+      if (key) {
+        if (seenKeys.has(key)) return false;
+        seenKeys.add(key);
       }
-      if (unique.length === 4) break;
+      unique.push(entry);
+      return true;
     }
 
-    const numMatches = Array.from(correctStr.matchAll(/-?\d+(?:,\d{3})*(?:\.\d+)?/g));
-    const lastMatch = numMatches.length > 0 ? numMatches[numMatches.length - 1] : null;
+    for (const d of distractors) {
+      tryAdd(d);
+      if (unique.length === 4) break;
+    }
 
     let attempt = 1;
     while (unique.length < 4) {
@@ -324,33 +315,6 @@
         ? fallbackGenerator(attempt)
         : generateFallbackChoice(correctStr, attempt);
       tryAdd(candidate);
-      let candidate = '';
-      if (typeof fallbackGenerator === 'function') {
-        candidate = norm(fallbackGenerator(attempt));
-      } else if (lastMatch) {
-        const rawToken = lastMatch[0];
-        const idx = lastMatch.index;
-        const num = parseFloat(rawToken.replace(/,/g, ''));
-        const prevChar = idx > 0 ? correctStr[idx - 1] : '';
-        const step = Math.ceil(attempt / 2);
-        const delta = attempt % 2 === 1 ? step : -step;
-        const nextVal = cleanNum(num + delta);
-
-        const invalidPowerOrDen = (prevChar === '^' || prevChar === '/') && nextVal <= 1;
-        const invalidNonPositive = num > 0 && (prevChar === '' || prevChar === ' ') && nextVal <= 0;
-        if (!invalidPowerOrDen && !invalidNonPositive && !Number.isNaN(nextVal)) {
-          const formatted = rawToken.includes(',') ? comma(nextVal) : String(nextVal);
-          candidate = norm(
-            correctStr.slice(0, idx) + formatted + correctStr.slice(idx + rawToken.length)
-          );
-        }
-      } else {
-        candidate = correctStr + ' (' + attempt + ')';
-      }
-
-      if (candidate && !unique.some((u) => u.text === candidate)) {
-        unique.push({ text: candidate, reason: '' });
-      }
       attempt++;
       if (attempt > 40) break;
     }
@@ -634,12 +598,6 @@
                 formatFrac(num + 1, b),
                 formatFrac(num + 2, b)
               ];
-              const g = gcd(num, b);
-              const rNum = num / g;
-              const rDen = b / g;
-              const correct = rNum === rDen ? '1' : `${rNum}/${rDen}`;
-              const wrong3 = rDen === 1 ? `${rNum + 1}` : `${rNum + 1}/${rDen}`;
-              const distractors = [`${a + c}/${b * 2}`, `${Math.abs(a - c) || 1}/${b}`, wrong3];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★☆☆ 기초 (하)',
@@ -1134,11 +1092,6 @@
                 formatFrac(resNum / g + 1, resDen / g),
                 formatFrac(resNum / g, resDen / g + 1)
               ];
-              const rNum = resNum / g;
-              const rDen = resDen / g;
-              const correct = formatFraction(resNum, resDen);
-              const wrong3 = rDen === 1 ? `${rNum + 1}` : `${rNum + 1}/${rDen}`;
-              const distractors = [formatFraction(num * div, den), `${resNum}/${den + div}`, wrong3];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★☆☆ 기초 (하)',
@@ -1186,25 +1139,14 @@
             const validTotals = [7, 8, 9, 10, 11, 12, 13, 14].filter(t => t > bottles && t % bottles !== 0);
             const totalLit = rng.pick(validTotals);
             const g = gcd(totalLit, bottles);
-            const redFrac = formatFrac(totalLit, bottles);
-            const whole = Math.floor(totalLit / bottles);
-            const rem = totalLit % bottles;
-            const mixedStr = `${whole}과 ${formatFrac(rem, bottles)}L`;
-            const altRem = rem + 1 < bottles ? rem + 1 : rem - 1;
-            const bottles = rng.int(3, 7);
-            const totalLit = rng.pick([6, 8, 10, 12]);
-            const g = gcd(totalLit, bottles);
             const redFrac = formatFraction(totalLit, bottles);
             const whole = Math.floor(totalLit / bottles);
             const rem = totalLit % bottles;
-            const mixedStr = rem === 0 ? `${whole}L` : `${whole}과 ${rem / g}/${bottles / g}L`;
+            const mixedStr = `${whole}과 ${rem / g}/${bottles / g}L`;
             const wrongRem = rem + 1 < bottles ? rem + 1 : (rem > 1 ? rem - 1 : 1);
 
             const correct = `${mixedStr}`;
             const distractors = [
-              `${formatFrac(bottles, totalLit)}L`,
-              `${whole}과 ${formatFrac(altRem, bottles)}L`,
-              `${whole + 1}L`
               { text: `${formatFraction(bottles, totalLit)}L`, reason: '나누는 수(병의 수)와 나누어지는 수(물의 양)의 분자·분모를 거꾸로 놓은 오답입니다.' },
               { text: `${whole}과 ${wrongRem}/${bottles}L`, reason: '가분수를 대분수로 고치는 과정에서 나머지를 잘못 구한 오답입니다.' },
               { text: `${whole + 1}L`, reason: '나머지 분수 부분을 무시하고 몫을 올림해 정수로 계산한 오답입니다.' },
@@ -3339,13 +3281,6 @@
               const prod = rng.pick([2, 3, 4, 6].filter(p => p !== sum));
               const correct = formatFrac(sum, prod);
               const distractors = [formatFrac(prod, sum), formatFrac(-sum, prod), `${sum * prod}`];
-              const prod = rng.pick([2, 3, 4, 6]);
-              const g = gcd(sum, prod);
-              const rNum = sum / g;
-              const rDen = prod / g;
-              const correct = formatFraction(sum, prod);
-              const wrongInv = rNum !== rDen ? formatFraction(prod, sum) : formatFraction(rNum + 1, rDen + 1);
-              const distractors = [wrongInv, formatFraction(-sum, prod), `${sum * prod}`];
               const { options, answerIndex } = buildChoiceSet(rng, correct, distractors);
               return {
                 difficulty: '★★★ 심화·기출 (상)',
@@ -3359,7 +3294,6 @@
                   `근과 계수의 관계에 의해 α + β = ${sum}, αβ = ${prod} 입니다.`,
                   `1/α + 1/β 를 통분하면 (α + β) / (αβ) 입니다.`,
                   `대입하면 ${sum}/${prod} 이며, 약분하여 정리하면 ${correct} 입니다.`
-                  `대입하면 ${sum}/${prod} 이며, 기약분수로 나타내면 ${correct} 입니다.`
                 ]
               };
             }
@@ -3848,15 +3782,6 @@
             const a = rng.pick([1, 2, 3]);
             const b = rng.pick([1, 2]);
             const den = a * a + b * b;
-            const realStr = formatFrac(a, den);
-            const imagStr = formatFrac(b, den);
-            const correct = `${realStr} − ${imagStr}i`;
-            const wrongDen = a + b === den ? den + 2 : a + b;
-            const distractors = [
-              `${realStr} + ${imagStr}i`,
-              `${formatFrac(a, wrongDen)} − ${formatFrac(b, wrongDen)}i`,
-              `${formatFrac(1, a)} − ${formatFrac(1, b)}i`,
-              `${formatFrac(a, den * 2)} − ${formatFrac(b, den * 2)}i`
             const bTerm = b === 1 ? 'i' : `${b}i`;
             const correct = `${formatFraction(a, den)} − ${formatImagFrac(b, den)}`;
             const distractors = [
@@ -3876,10 +3801,6 @@
               optionReasons,
               hint: `분모의 켤레복소수인 (${a} − ${bTerm})를 분모와 분자에 각각 곱하세요. (a+bi)(a−bi) = a² + b² 입니다.`,
               steps: [
-                `분모와 분자에 켤레복소수 (${a} − ${b}i)를 곱합니다.`,
-                `분모는 (${a} + ${b}i)(${a} − ${b}i) = ${a}² − (${b}i)² = ${a * a} − (${b * b}×(−1)) = ${den} 입니다.`,
-                `분자는 1 × (${a} − ${b}i) = ${a} − ${b}i 입니다.`,
-                `따라서 ${a}/${den} − ${b}/${den}i${correct !== `${a}/${den} − ${b}/${den}i` ? ` = ${correct}` : ''} 입니다.`
                 `분모와 분자에 켤레복소수 (${a} − ${bTerm})를 곱합니다.`,
                 `분모는 (${a} + ${bTerm})(${a} − ${bTerm}) = ${a}² − (${bTerm})² = ${a * a} − (${b * b}×(−1)) = ${den} 입니다.`,
                 `분자는 1 × (${a} − ${bTerm}) = ${a} − ${bTerm} 입니다.`,
