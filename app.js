@@ -50,6 +50,8 @@
   let updateRequestedByUser = false;
   let isRefreshingForUpdate = false;
   let lastUpdateCheckAt = 0;
+  let activeSpeechTarget = null; // 'question' | 'feedback' | null
+  let speechToken = 0;
 
   function safeParseJSON(str, fallback) {
     try {
@@ -99,6 +101,179 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function isSpeechSupported() {
+    return typeof window !== 'undefined'
+      && 'speechSynthesis' in window
+      && window.speechSynthesis != null
+      && typeof window.speechSynthesis.speak === 'function'
+      && typeof window.speechSynthesis.cancel === 'function'
+      && typeof window.SpeechSynthesisUtterance === 'function';
+  }
+
+  function pickKoreanVoice() {
+    if (!isSpeechSupported() || typeof window.speechSynthesis.getVoices !== 'function') {
+      return null;
+    }
+    try {
+      const voices = window.speechSynthesis.getVoices();
+      if (!Array.isArray(voices) || voices.length === 0) return null;
+      const exactKo = voices.find(v => String(v && v.lang || '').toLowerCase() === 'ko-kr');
+      if (exactKo) return exactKo;
+      return voices.find(v => String(v && v.lang || '').toLowerCase().startsWith('ko')) || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function formatMathForSpeech(rawText) {
+    return String(rawText ?? '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/%p/g, ' 퍼센트포인트')
+      .replace(/%/g, ' 퍼센트')
+      .replace(/°/g, ' 도')
+      .replace(/㎠|cm²/g, ' 제곱센티미터')
+      .replace(/㎡|m²/g, ' 제곱미터')
+      .replace(/㎤|cm³/g, ' 세제곱센티미터')
+      .replace(/(\d+)\s*\/\s*(\d+)/g, '$2분의 $1')
+      .replace(/\^\(([^)]+)\)/g, '의 $1제곱')
+      .replace(/\^2\b/g, '의 제곱')
+      .replace(/\^3\b/g, '의 세제곱')
+      .replace(/\^([0-9a-zA-Z]+)/g, '의 $1제곱')
+      .replace(/²/g, '의 제곱')
+      .replace(/³/g, '의 세제곱')
+      .replace(/⁴/g, '의 4제곱')
+      .replace(/⁵/g, '의 5제곱')
+      .replace(/⁶/g, '의 6제곱')
+      .replace(/⁷/g, '의 7제곱')
+      .replace(/⁸/g, '의 8제곱')
+      .replace(/⁹/g, '의 9제곱')
+      .replace(/⁰/g, '의 0제곱')
+      .replace(/√/g, '루트 ')
+      .replace(/π/g, '파이')
+      .replace(/≈/g, ' 약 ')
+      .replace(/≤/g, ' 이하 ')
+      .replace(/≥/g, ' 이상 ')
+      .replace(/≠/g, ' 같지 않다 ')
+      .replace(/±/g, ' 플러스 마이너스 ')
+      .replace(/×/g, ' 곱하기 ')
+      .replace(/÷/g, ' 나누기 ')
+      .replace(/−/g, ' 빼기 ')
+      .replace(/=/g, ' 는 ')
+      .replace(/</g, ' 미만 ')
+      .replace(/>/g, ' 초과 ')
+      .replace(/(\d|[a-zA-Z])\s*·\s*(\d|[a-zA-Z])/g, '$1 곱하기 $2')
+      .replace(/·/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function buildQuestionSpeechText(problem) {
+    if (!problem) return '';
+    const parts = [problem.question];
+    const hintBox = $('hint-box');
+    if (hintBox && hintBox.classList.contains('show') && problem.hint) {
+      parts.push(`힌트. ${problem.hint}.`);
+    }
+    if (Array.isArray(problem.options)) {
+      problem.options.forEach((opt, idx) => {
+        const letter = String.fromCharCode(65 + idx);
+        parts.push(`${letter}번, ${opt}.`);
+      });
+    }
+    return formatMathForSpeech(parts.join(' '));
+  }
+
+  function buildFeedbackSpeechText(problem, chosenIdx) {
+    if (!problem) return '';
+    const isCorrect = chosenIdx === problem.answerIndex;
+    const correctLetter = String.fromCharCode(65 + problem.answerIndex);
+    const parts = [];
+    if (isCorrect) {
+      parts.push('정답입니다.');
+    } else {
+      const correctOpt = Array.isArray(problem.options) ? problem.options[problem.answerIndex] : '';
+      parts.push(`아쉽지만 오답입니다. 정답은 ${correctLetter}번, ${correctOpt}입니다.`);
+      const reasons = Array.isArray(problem.optionReasons) ? problem.optionReasons : [];
+      if (reasons[chosenIdx]) {
+        parts.push(`오개념 진단. ${reasons[chosenIdx]}.`);
+      }
+    }
+    if (Array.isArray(problem.steps)) {
+      problem.steps.forEach((step, idx) => {
+        parts.push(`${idx + 1}단계, ${step}.`);
+      });
+    }
+    return formatMathForSpeech(parts.join(' '));
+  }
+
+  function syncSpeechButtons() {
+    const supported = isSpeechSupported();
+    const qBtn = $('speak-question-btn');
+    if (qBtn) {
+      qBtn.hidden = !supported;
+      const speaking = supported && activeSpeechTarget === 'question';
+      qBtn.classList.toggle('is-speaking', speaking);
+      qBtn.setAttribute('aria-pressed', String(speaking));
+      qBtn.textContent = speaking ? '⏹ 읽기 중지' : '🔊 문제 듣기';
+    }
+    const fBtn = $('speak-feedback-btn');
+    if (fBtn) {
+      fBtn.hidden = !supported;
+      const speaking = supported && activeSpeechTarget === 'feedback';
+      fBtn.classList.toggle('is-speaking', speaking);
+      fBtn.setAttribute('aria-pressed', String(speaking));
+      fBtn.textContent = speaking ? '⏹ 읽기 중지' : '🔊 해설 듣기';
+    }
+  }
+
+  function stopSpeech() {
+    speechToken += 1;
+    activeSpeechTarget = null;
+    if (isSpeechSupported()) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch (_) {}
+    }
+    syncSpeechButtons();
+  }
+
+  function toggleSpeech(target, rawText) {
+    if (!isSpeechSupported()) return;
+    if (activeSpeechTarget === target) {
+      stopSpeech();
+      return;
+    }
+    stopSpeech();
+    const spoken = formatMathForSpeech(rawText);
+    if (!spoken) return;
+    const token = ++speechToken;
+    const utterance = new window.SpeechSynthesisUtterance(spoken);
+    utterance.lang = 'ko-KR';
+    utterance.rate = 0.96;
+    const voice = pickKoreanVoice();
+    if (voice) utterance.voice = voice;
+    utterance.onend = () => {
+      if (speechToken === token) {
+        activeSpeechTarget = null;
+        syncSpeechButtons();
+      }
+    };
+    utterance.onerror = () => {
+      if (speechToken === token) {
+        activeSpeechTarget = null;
+        syncSpeechButtons();
+      }
+    };
+    activeSpeechTarget = target;
+    syncSpeechButtons();
+    try {
+      window.speechSynthesis.speak(utterance);
+    } catch (_) {
+      stopSpeech();
+    }
   }
 
   function getOfficialHistoryKey(targetLevel, dateKey, diffLevel) {
@@ -265,6 +440,7 @@
   }
 
   function renderHomeView() {
+    stopSpeech();
     const pack = HaruProblemBank.CURRICULUM_PACKS[level];
     const activeDate = getActiveDate();
     const dKey = formatDateKey(activeDate);
@@ -437,6 +613,7 @@
         `[문항ID] ${currentProblem.templateId} | [성취기준] ${currentProblem.standardCode} | [시드] ${currentProblem.seedString}\n` +
         `[동적 생성 변수] ${varsStr} | [정답 보기] ${String.fromCharCode(65 + currentProblem.answerIndex)}번`;
     }
+    syncSpeechButtons();
   }
 
   function showSolutionFeedback(problem, chosenIdx) {
@@ -484,11 +661,15 @@
       .map((s, idx) => `<div class="step-item"><span class="step-num">STEP ${idx + 1}</span>${escapeHtml(s)}</div>`)
       .join('');
 
+    const feedbackSpeakBtnHtml = isSpeechSupported()
+      ? '<button type="button" class="tts-btn" id="speak-feedback-btn" aria-pressed="false">🔊 해설 듣기</button>'
+      : '';
     const feedbackEl = $('feedback');
     feedbackEl.className = 'feedback show';
     feedbackEl.innerHTML = `
       <div class="feedback-header ${isCorrect ? 'is-correct' : 'is-wrong'}">
         <span>${isCorrect ? '🎉 정답이야! 정확하게 풀었어.' : `🌱 아쉽지만 오답이야. 정답은 ${escapeHtml(correctLetter)}번이야!`}</span>
+        ${feedbackSpeakBtnHtml}
       </div>
       ${compareHtml}
       ${misconceptionHtml}
@@ -500,6 +681,13 @@
         <span class="std-summary-tip">💡 같은 유형을 숫자를 바꿔 한 번 더 풀어보면 개념이 완벽히 내 것이 돼!</span>
       </div>
     `;
+    const speakFeedbackBtn = $('speak-feedback-btn');
+    if (speakFeedbackBtn) {
+      speakFeedbackBtn.onclick = () => {
+        toggleSpeech('feedback', buildFeedbackSpeechText(problem, chosenIdx));
+      };
+    }
+    syncSpeechButtons();
   }
 
   // ---------------------------------------------------------------------------
@@ -1035,6 +1223,7 @@
   }
 
   function setTab(tabName) {
+    stopSpeech();
     activeTab = tabName;
     ['home', 'curriculum', 'history', 'settings'].forEach(t => {
       const view = $(`view-${t}`);
@@ -1089,6 +1278,15 @@
         currentHintUsed = true;
       }
     };
+
+    const speakQuestionBtn = $('speak-question-btn');
+    if (speakQuestionBtn) {
+      speakQuestionBtn.onclick = () => {
+        if (currentProblem) {
+          toggleSpeech('question', buildQuestionSpeechText(currentProblem));
+        }
+      };
+    }
 
     // 난이도 선택 칩 이벤트
     const diffSelector = $('diff-selector');
@@ -1342,6 +1540,10 @@
     });
 
     document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        stopSpeech();
+        return;
+      }
       if (document.visibilityState !== 'visible') return;
       if (!swRegistration || !navigator.onLine) return;
       const now = Date.now();
@@ -1350,6 +1552,8 @@
         swRegistration.update().catch(() => {});
       }
     });
+
+    window.addEventListener('pagehide', stopSpeech);
 
     // Service Worker 등록 및 생명주기 연동
     initServiceWorker();

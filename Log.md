@@ -219,3 +219,18 @@
 - npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
 3. 미해결 / 제안:
 - 실제 브라우저(412×844 모바일 프레임 모드 포함)에서 오답 선택 후 채점 시 비교 요약·해설 스크롤 및 탭 전환 스크롤 복원 수동 확인 권장
+
+
+## 2026-12-22 19:40 — Web Speech API(speechSynthesis, ko-KR) 기반 문제·힌트·3단계 해설 음성 읽기(TTS) 및 한국어 수학 기호 발화 정규화
+
+[DONE]
+1. 수정 파일:
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/index.html : .hint-row : .hint-actions 래퍼 및 기본 hidden 상태의 #speak-question-btn 버튼 추가
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/styles.css : .hint-actions, .tts-btn, .tts-btn[hidden], .tts-btn.is-speaking, .feedback-header : 다크/라이트 시맨틱 토큰 연동 음성 읽기 버튼 및 해설 헤더 정렬 스타일 추가
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/app.js : 상태 변수(activeSpeechTarget, speechToken), isSpeechSupported/pickKoreanVoice/formatMathForSpeech/buildQuestionSpeechText/buildFeedbackSpeechText/syncSpeechButtons/stopSpeech/toggleSpeech, renderHomeView, showSolutionFeedback, setTab, initEvents : 브라우저 내장 Web Speech API(ko-KR) 기반 문제·힌트·해설 음성 읽기 토글, 한국어 수학 기호 발화 정규화, 화면/문제 전환·visibilitychange(hidden)·pagehide 자동 정지 연동
+2. 검증:
+- node --check app.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 node -e 목 검증 → styles.css 중괄호 균형(203/203) 및 .tts-btn[hidden] 규칙 확인, speechSynthesis 지원/미지원 환경 양쪽의 ko-KR 음성 선택·수학 기호 발화 변환·제목 중점 비오발화·토글·탭 전환/visibilitychange(hidden)/pagehide 자동 중지 통과
+3. 미해결 / 제안:
+- 실제 브라우저(모바일 Safari/Chrome 및 다크/라이트 테마)에서 음성 속도·한국어 수학 발화 자연스러움 및 버튼 줄바꿈 수동 확인 권장
