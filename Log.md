@@ -234,3 +234,17 @@
 - 일회성 node -e 목 검증 → styles.css 중괄호 균형(203/203) 및 .tts-btn[hidden] 규칙 확인, speechSynthesis 지원/미지원 환경 양쪽의 ko-KR 음성 선택·수학 기호 발화 변환·제목 중점 비오발화·토글·탭 전환/visibilitychange(hidden)/pagehide 자동 중지 통과
 3. 미해결 / 제안:
 - 실제 브라우저(모바일 Safari/Chrome 및 다크/라이트 테마)에서 음성 속도·한국어 수학 발화 자연스러움 및 버튼 줄바꿈 수동 확인 권장
+
+
+## 2026-12-23 16:33 — 성취기준별 나만의 한 줄 개념·오답 메모(hs_notes) 저장·복습 연동 및 JSON 백업 포함
+
+[DONE]
+1. 수정 파일:
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/styles.css : .study-note-box, .study-note-head, .study-note-count, .study-note-input, .study-note-actions, .study-note-preview : 다크/라이트 시맨틱 토큰 연동 여백 메모 입력/미리보기 카드 및 [hidden] 방어 스타일 추가
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/app.js : STUDY_NOTE_MAX_LEN, studyNotes, sanitizeStudyNotes/getStudyNote/saveStudyNote, showSolutionFeedback, renderCurriculumBankView, renderHistoryView, #export-btn, #reset-btn : 성취기준(templateId)별 최대 200자 로컬 메모(hs_notes) CRUD, HTML 이스케이프 렌더링, 문제은행 검색·카드 미리보기·오답노트 미리보기 연동, JSON 백업 notes 필드 및 초기화 연동
+2. 검증:
+- node --check app.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 node -e 목 검증 → styles.css 중괄호 균형(213/213) 및 [hidden] 규칙 확인, 채점 후 메모 UI 렌더·200자 절삭 저장·XSS 이스케이프·문제은행/기록 미리보기 동기화·메모 키워드 검색·JSON 백업 notes 포함·개별 삭제·전체 초기화 통과
+3. 미해결 / 제안:
+- 실제 브라우저(모바일 412×844 및 다크/라이트 테마)에서 해설 카드 메모 입력창 포커스·줄바꿈·미리보기 레이아웃 수동 확인 권장

@@ -10,6 +10,7 @@
 
   const $ = id => document.getElementById(id);
   const DAY_NAMES = ['월', '화', '수', '목', '금', '토', '일'];
+  const STUDY_NOTE_MAX_LEN = 200;
 
   // ---------------------------------------------------------------------------
   // 1. 상태 관리 및 로컬 스토리지 연동
@@ -23,6 +24,7 @@
   if (!history || typeof history !== 'object' || Array.isArray(history)) history = {};
   let practiceLog = safeParseJSON(localStorage.getItem('hs_practice_log'), []);
   if (!Array.isArray(practiceLog)) practiceLog = [];
+  let studyNotes = sanitizeStudyNotes(safeParseJSON(localStorage.getItem('hs_notes'), {}));
   let variationSolvedCount = Number(localStorage.getItem('hs_variation_count') || 0);
 
   // 현재 화면 제어 상태
@@ -101,6 +103,49 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function sanitizeStudyNotes(raw) {
+    const cleanedMap = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return cleanedMap;
+    for (const [key, val] of Object.entries(raw)) {
+      if (!key) continue;
+      const rawText = typeof val === 'string'
+        ? val
+        : (val && typeof val === 'object' ? val.text : '');
+      const text = String(rawText ?? '').trim().slice(0, STUDY_NOTE_MAX_LEN);
+      if (!text) continue;
+      const updatedAt = (val && typeof val === 'object' && typeof val.updatedAt === 'string')
+        ? val.updatedAt
+        : '';
+      cleanedMap[key] = updatedAt ? { text, updatedAt } : { text };
+    }
+    return cleanedMap;
+  }
+
+  function getStudyNote(templateId) {
+    if (!templateId || !Object.prototype.hasOwnProperty.call(studyNotes, templateId)) {
+      return '';
+    }
+    const entry = studyNotes[templateId];
+    return entry && typeof entry.text === 'string' ? entry.text : '';
+  }
+
+  function saveStudyNote(templateId, rawText) {
+    if (!templateId) return { saved: false, text: '' };
+    const cleaned = String(rawText ?? '').trim().slice(0, STUDY_NOTE_MAX_LEN);
+    if (!cleaned) {
+      delete studyNotes[templateId];
+    } else {
+      studyNotes[templateId] = {
+        text: cleaned,
+        updatedAt: new Date().toISOString()
+      };
+    }
+    try {
+      localStorage.setItem('hs_notes', JSON.stringify(studyNotes));
+    } catch (_) {}
+    return { saved: Boolean(cleaned), text: cleaned };
   }
 
   function isSpeechSupported() {
@@ -664,6 +709,7 @@
     const feedbackSpeakBtnHtml = isSpeechSupported()
       ? '<button type="button" class="tts-btn" id="speak-feedback-btn" aria-pressed="false">🔊 해설 듣기</button>'
       : '';
+    const savedNote = getStudyNote(problem.templateId);
     const feedbackEl = $('feedback');
     feedbackEl.className = 'feedback show';
     feedbackEl.innerHTML = `
@@ -680,7 +726,49 @@
         ${escapeHtml(problem.standardName)}<br>
         <span class="std-summary-tip">💡 같은 유형을 숫자를 바꿔 한 번 더 풀어보면 개념이 완벽히 내 것이 돼!</span>
       </div>
+      <div class="study-note-box">
+        <div class="study-note-head">
+          <strong>📝 나만의 한 줄 메모 (${escapeHtml(problem.templateId)})</strong>
+          <span class="study-note-count" id="study-note-count">${savedNote.length} / ${STUDY_NOTE_MAX_LEN}</span>
+        </div>
+        <textarea class="study-note-input" id="study-note-input" rows="2" maxlength="${STUDY_NOTE_MAX_LEN}" placeholder="실수한 이유나 꼭 기억할 공식 요령을 한 줄로 남겨 보세요" aria-label="이 유형 나만의 메모">${escapeHtml(savedNote)}</textarea>
+        <div class="study-note-actions">
+          <button type="button" class="small-action-btn primary-lite" id="study-note-save-btn">메모 저장</button>
+          <button type="button" class="small-action-btn" id="study-note-clear-btn"${savedNote ? '' : ' hidden'}>삭제</button>
+        </div>
+      </div>
     `;
+    const noteInput = $('study-note-input');
+    const noteCount = $('study-note-count');
+    const noteSaveBtn = $('study-note-save-btn');
+    const noteClearBtn = $('study-note-clear-btn');
+    if (noteInput && noteCount) {
+      noteInput.oninput = () => {
+        noteCount.textContent = `${noteInput.value.length} / ${STUDY_NOTE_MAX_LEN}`;
+      };
+    }
+    if (noteSaveBtn && noteInput) {
+      noteSaveBtn.onclick = () => {
+        const res = saveStudyNote(problem.templateId, noteInput.value);
+        noteInput.value = res.text;
+        if (noteCount) noteCount.textContent = `${res.text.length} / ${STUDY_NOTE_MAX_LEN}`;
+        if (noteClearBtn) noteClearBtn.hidden = !res.saved;
+        renderCurriculumBankView();
+        renderHistoryView();
+        toast(res.saved ? '이 유형의 나만의 메모를 저장했어요 📝' : '메모를 삭제했어요');
+      };
+    }
+    if (noteClearBtn && noteInput) {
+      noteClearBtn.onclick = () => {
+        saveStudyNote(problem.templateId, '');
+        noteInput.value = '';
+        if (noteCount) noteCount.textContent = `0 / ${STUDY_NOTE_MAX_LEN}`;
+        noteClearBtn.hidden = true;
+        renderCurriculumBankView();
+        renderHistoryView();
+        toast('메모를 삭제했어요');
+      };
+    }
     const speakFeedbackBtn = $('speak-feedback-btn');
     if (speakFeedbackBtn) {
       speakFeedbackBtn.onclick = () => {
@@ -846,7 +934,8 @@
         (t.standardName && t.standardName.toLowerCase().includes(q)) ||
         (t.sourceRef && t.sourceRef.toLowerCase().includes(q)) ||
         (t.levelName && t.levelName.toLowerCase().includes(q)) ||
-        (t.formula && t.formula.toLowerCase().includes(q))
+        (t.formula && t.formula.toLowerCase().includes(q)) ||
+        getStudyNote(t.id).toLowerCase().includes(q)
       );
     }
 
@@ -867,7 +956,12 @@
     }
 
     container.innerHTML = templates
-      .map(t => `
+      .map(t => {
+        const noteText = getStudyNote(t.id);
+        const notePreviewHtml = noteText
+          ? `<div class="study-note-preview"><strong>📝 내 메모</strong><span>${escapeHtml(noteText)}</span></div>`
+          : '';
+        return `
         <div class="bank-card">
           <div class="bank-card-top">
             <span class="std-badge">${escapeHtml(t.standardCode)}</span>
@@ -879,6 +973,7 @@
             <strong>핵심 공식:</strong> <code>${escapeHtml(t.formula)}</code><br>
             <strong>참고 자료:</strong> ${escapeHtml(t.sourceRef)}
           </p>
+          ${notePreviewHtml}
           <div class="bank-card-actions">
             <button type="button" class="small-action-btn primary-lite" data-action="solve-template" data-level="${escapeHtml(t.level)}" data-id="${escapeHtml(t.id)}" data-day="${escapeHtml(t.dayIndex)}">
               ✏️ 이 유형 문제 풀기
@@ -888,7 +983,8 @@
             </button>
           </div>
         </div>
-      `)
+      `;
+      })
       .join('');
 
     container.querySelectorAll('button[data-action]').forEach(btn => {
@@ -977,6 +1073,10 @@
         const retryLabel = (!item.isCorrect && !isResolved)
           ? '🔄 숫자 바꿔 오답 다시 도전'
           : '🔄 숫자 바꿔 유사 문제 연습';
+        const noteText = getStudyNote(item.templateId);
+        const notePreviewHtml = noteText
+          ? `<div class="study-note-preview"><strong>📝 내 메모</strong><span>${escapeHtml(noteText)}</span></div>`
+          : '';
         return `
         <div class="history-item${isResolved ? ' is-resolved' : ''}">
           <div class="history-item-head">
@@ -1000,6 +1100,7 @@
             ${item.id ? `<button type="button" class="history-delete-btn" data-delete-log-id="${escapeHtml(item.id)}" aria-label="이 풀이 기록 삭제">삭제</button>` : ''}
           </div>
           ${!item.isCorrect && item.selectedReason ? `<div class="history-reason">🔍 실수 원인: ${escapeHtml(item.selectedReason)}</div>` : ''}
+          ${notePreviewHtml}
         </div>
       `;
       })
@@ -1462,7 +1563,8 @@
         progress,
         history,
         practiceLog,
-        variationSolvedCount
+        variationSolvedCount,
+        notes: studyNotes
       };
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -1479,10 +1581,12 @@
         progress = {};
         history = {};
         practiceLog = [];
+        studyNotes = {};
         variationSolvedCount = 0;
         localStorage.removeItem('hs_progress');
         localStorage.removeItem('hs_history');
         localStorage.removeItem('hs_practice_log');
+        localStorage.removeItem('hs_notes');
         localStorage.removeItem('hs_variation_count');
         currentVariant = 0;
         customTemplateId = null;
