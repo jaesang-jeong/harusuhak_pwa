@@ -487,6 +487,126 @@
     if (dateInput) dateInput.value = dKey;
   }
 
+  function formatWeekRangeLabel(dateObj) {
+    const copy = new Date(dateObj.getTime());
+    copy.setHours(12, 0, 0, 0);
+    const diff = (copy.getDay() + 6) % 7;
+    const mon = new Date(copy.getFullYear(), copy.getMonth(), copy.getDate() - diff, 12, 0, 0);
+    const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6, 12, 0, 0);
+    const range = `${mon.getMonth() + 1}/${mon.getDate()}~${sun.getMonth() + 1}/${sun.getDate()}`;
+    const curWk = getMondayWeekKey(copy);
+    const today = new Date();
+    today.setHours(12, 0, 0, 0);
+    const todayWk = getMondayWeekKey(today);
+    if (curWk === todayWk) return `이번 주 (${range})`;
+    const prevRef = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7, 12, 0, 0);
+    if (curWk === getMondayWeekKey(prevRef)) return `지난 주 (${range})`;
+    return range;
+  }
+
+  function shiftActiveWeek(deltaWeeks) {
+    const base = getActiveDate();
+    const target = new Date(base.getFullYear(), base.getMonth(), base.getDate() + deltaWeeks * 7, 12, 0, 0);
+    const today = new Date();
+    today.setHours(12, 0, 0, 0);
+    const todayKey = formatDateKey(today);
+    const targetKey = formatDateKey(target);
+    if (deltaWeeks > 0 && targetKey >= todayKey) {
+      simDateObj = null;
+      isDevSimMode = false;
+    } else if (targetKey === todayKey) {
+      simDateObj = null;
+      isDevSimMode = false;
+    } else {
+      simDateObj = target;
+      isDevSimMode = false;
+    }
+    currentVariant = 0;
+    customTemplateId = null;
+    activeRetryLogId = null;
+    renderAll();
+    toast(simDateObj ? `${formatWeekRangeLabel(simDateObj)} 주간으로 이동했어요` : '이번 주(오늘)로 돌아왔어요');
+  }
+
+  function buildSolutionCopyText(problem, chosenIdx) {
+    if (!problem) return '';
+    const isCorrect = chosenIdx === problem.answerIndex;
+    const correctLetter = String.fromCharCode(65 + problem.answerIndex);
+    const chosenLetter = Number.isInteger(chosenIdx) && chosenIdx >= 0 && chosenIdx < problem.options.length
+      ? String.fromCharCode(65 + chosenIdx)
+      : '';
+    const lines = [
+      `[하루수학 · ${problem.unit} ${problem.standardCode}] (${problem.difficulty})`,
+      `문제: ${problem.question}`
+    ];
+    if (chosenLetter) {
+      lines.push(`내 선택: ${chosenLetter}. ${problem.options[chosenIdx]} (${isCorrect ? '정답' : '오답'})`);
+    }
+    lines.push(`정답: ${correctLetter}. ${problem.options[problem.answerIndex]}`);
+    const reasons = Array.isArray(problem.optionReasons) ? problem.optionReasons : [];
+    if (!isCorrect && reasons[chosenIdx]) {
+      lines.push(`[오개념 진단] ${reasons[chosenIdx]}`);
+    }
+    if (Array.isArray(problem.steps) && problem.steps.length > 0) {
+      lines.push('[단계별 풀이]');
+      problem.steps.forEach((s, i) => lines.push(`${i + 1}. ${s}`));
+    }
+    if (problem.formula) {
+      lines.push(`[핵심 공식] ${problem.formula}`);
+    }
+    const savedNote = getStudyNote(problem.templateId);
+    if (savedNote) {
+      lines.push(`[내 메모] ${savedNote}`);
+    }
+    return lines.join('\n');
+  }
+
+  function fallbackCopyText(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      if (typeof ta.setAttribute === 'function') ta.setAttribute('readonly', '');
+      if (ta.style) {
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+      }
+      if (!document.body || typeof document.body.appendChild !== 'function') return false;
+      document.body.appendChild(ta);
+      if (typeof ta.select === 'function') ta.select();
+      const ok = typeof document.execCommand === 'function' && Boolean(document.execCommand('copy'));
+      if (ta.parentNode && typeof ta.parentNode.removeChild === 'function') {
+        ta.parentNode.removeChild(ta);
+      }
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function copyTextToClipboard(text) {
+    if (navigator && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      return Promise.resolve(navigator.clipboard.writeText(text))
+        .then(() => true)
+        .catch(() => fallbackCopyText(text));
+    }
+    return Promise.resolve(fallbackCopyText(text));
+  }
+
+  function updateDocumentTitle() {
+    if (typeof document === 'undefined') return;
+    if (activeTab === 'home') {
+      document.title = currentProblem && currentProblem.unit
+        ? `오늘의 문제 (${currentProblem.unit}) · 하루수학`
+        : '하루수학 · 한국 교육과정 일일 수학';
+    } else if (activeTab === 'curriculum') {
+      document.title = '교육과정 문제은행 · 하루수학';
+    } else if (activeTab === 'history') {
+      document.title = '학습 기록 · 오답노트 · 하루수학';
+    } else if (activeTab === 'settings') {
+      document.title = '설정 · 하루수학';
+    }
+  }
+
   function updateLevelTabIndicators(dateKey, diffLevel) {
     const normDiff = normalizeDifficulty(diffLevel);
     const isolated = isSimulatorIsolated();
@@ -528,6 +648,12 @@
     $('level-pill').textContent = `${pack.level} · ${pack.targetGrade}`;
     $('concept-title').textContent = pack.title;
     $('concept-desc').textContent = pack.desc;
+    const weekRangeLabel = $('week-range-label');
+    if (weekRangeLabel) weekRangeLabel.textContent = formatWeekRangeLabel(activeDate);
+    const weekNextBtn = $('week-next-btn');
+    if (weekNextBtn) {
+      weekNextBtn.disabled = getMondayWeekKey(activeDate) >= getMondayWeekKey(new Date());
+    }
     $('progress-text').textContent = `${doneDays.length} / 7일`;
     $('progress-bar').style.width = `${(doneDays.length / 7) * 100}%`;
 
@@ -685,6 +811,7 @@
         `[동적 생성 변수] ${varsStr} | [정답 보기] ${String.fromCharCode(65 + currentProblem.answerIndex)}번`;
     }
     syncSpeechButtons();
+    updateDocumentTitle();
   }
 
   function showSolutionFeedback(problem, chosenIdx) {
@@ -741,7 +868,10 @@
     feedbackEl.innerHTML = `
       <div class="feedback-header ${isCorrect ? 'is-correct' : 'is-wrong'}">
         <span>${isCorrect ? '🎉 정답이야! 정확하게 풀었어.' : `🌱 아쉽지만 오답이야. 정답은 ${escapeHtml(correctLetter)}번이야!`}</span>
-        ${feedbackSpeakBtnHtml}
+        <div class="feedback-header-actions">
+          <button type="button" class="tts-btn" id="copy-solution-btn">📋 풀이 복사</button>
+          ${feedbackSpeakBtnHtml}
+        </div>
       </div>
       ${compareHtml}
       ${misconceptionHtml}
@@ -793,6 +923,17 @@
         renderCurriculumBankView();
         renderHistoryView();
         toast('메모를 삭제했어요');
+      };
+    }
+    const copyBtn = $('copy-solution-btn');
+    if (copyBtn) {
+      copyBtn.onclick = () => {
+        const text = buildSolutionCopyText(problem, chosenIdx);
+        copyTextToClipboard(text).then(ok => {
+          toast(ok
+            ? '문제와 3단계 풀이를 클립보드에 복사했어요 📋'
+            : '클립보드 복사를 지원하지 않는 환경이에요');
+        });
       };
     }
     const speakFeedbackBtn = $('speak-feedback-btn');
@@ -1434,6 +1575,7 @@
     if (typeof window.scrollTo === 'function') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+    updateDocumentTitle();
   }
 
   function toast(msg) {
@@ -1462,6 +1604,12 @@
         toast(`${HaruProblemBank.CURRICULUM_PACKS[level].level} 과정으로 전환했어`);
       };
     });
+
+    const weekPrevBtn = $('week-prev-btn');
+    if (weekPrevBtn) weekPrevBtn.onclick = () => shiftActiveWeek(-1);
+
+    const weekNextBtn = $('week-next-btn');
+    if (weekNextBtn) weekNextBtn.onclick = () => shiftActiveWeek(1);
 
     // 힌트 토글
     $('hint-btn').onclick = () => {

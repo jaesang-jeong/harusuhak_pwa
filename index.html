@@ -104,6 +104,13 @@
           <h2 id="concept-title">방정식·함수·도형과 대수의 핵심</h2>
           <p id="concept-desc"></p>
 
+          <!-- 이전 주 / 이번 주 (2주 순환) 이동 -->
+          <div class="week-nav-bar" aria-label="주간 이동">
+            <button type="button" class="week-nav-btn" id="week-prev-btn">◀ 이전 주</button>
+            <span class="week-range-label" id="week-range-label">이번 주</span>
+            <button type="button" class="week-nav-btn" id="week-next-btn" disabled>다음 주 ▶</button>
+          </div>
+
           <!-- 월~일 요일별 완료 스탬프 및 빠른 이동 -->
           <div class="week-days-grid" id="week-days-grid"></div>
 

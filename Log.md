@@ -263,3 +263,18 @@
 - 일회성 node -e 목 검증 → styles.css 중괄호 균형(219/219), 기본 즉시 채점·4트랙 오늘 완료 인디케이터, 재도전 모드 1차 보류/중복 미저장/단서 노출/2차 정답(secondChance 배지)·해설 바로 보기 1회 오답 확정 통과
 3. 미해결 / 제안:
 - 실제 브라우저(모바일 412×844 및 다크/라이트 테마)에서 1회 자력 재도전 안내 카드 및 4트랙 탭 완료 점 가독성 수동 확인 권장
+
+
+## 2026-12-25 08:06 — 주간 카드 이전 주/이번 주(2주 순환) 탐색 내비게이션, 채점 후 풀이 요약 복사(Clipboard) 및 탭별 동적 document.title 동기화
+
+[DONE]
+1. 수정 파일:
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/index.html : .week-card : #week-prev-btn, #week-range-label, #week-next-btn 주간 이동 바 추가
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/styles.css : .week-nav-bar, .week-range-label, .week-nav-btn, .feedback-header-actions : 히어로 다크/라이트 시맨틱 토큰 연동 주간 이동 바 및 채점 헤더 액션 그룹 스타일 추가
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/app.js : formatWeekRangeLabel, shiftActiveWeek, buildSolutionCopyText, fallbackCopyText, copyTextToClipboard, updateDocumentTitle, renderHomeView, showSolutionFeedback, setTab, initEvents : 2주 순환 주간 탐색(미래 주 잠금/비격리 복습 이동), 채점 후 풀이 요약 클립보드 복사(writeText + execCommand 폴백, 내 메모 포함), 탭별 동적 document.title 동기화 구현
+2. 검증:
+- node --check app.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 node -e 목 검증 → styles.css 중괄호 균형(224/224), 이번 주/지난 주 이동·미래 주 클램프·비격리 복습, Clipboard API 및 execCommand('copy') 폴백(문제/내 선택/정답/단계별 풀이/공식/내 메모 포함), 4개 탭 document.title 동기화 통과
+3. 미해결 / 제안:
+- 실제 브라우저(모바일 412×844, 다크/라이트 테마)에서 주간 이동 바 및 채점 헤더 액션 버튼(풀이 복사/해설 듣기) 줄바꿈과 실제 클립보드 복사 수동 확인 권장
