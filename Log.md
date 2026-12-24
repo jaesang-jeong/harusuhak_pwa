@@ -248,3 +248,18 @@
 - 일회성 node -e 목 검증 → styles.css 중괄호 균형(213/213) 및 [hidden] 규칙 확인, 채점 후 메모 UI 렌더·200자 절삭 저장·XSS 이스케이프·문제은행/기록 미리보기 동기화·메모 키워드 검색·JSON 백업 notes 포함·개별 삭제·전체 초기화 통과
 3. 미해결 / 제안:
 - 실제 브라우저(모바일 412×844 및 다크/라이트 테마)에서 해설 카드 메모 입력창 포커스·줄바꿈·미리보기 레이아웃 수동 확인 권장
+
+
+## 2026-12-24 10:47 — 선택형 '오답 시 1회 자력 재도전' 스캐폴딩 모드 및 4트랙 오늘 완료 인디케이터 도입
+
+[DONE]
+1. 수정 파일:
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/index.html : #question-card, #view-settings : #retry-nudge-box 안내 영역 및 #retry-mode-select 설정 카드 추가
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/styles.css : .level-tab, .retry-nudge-box : .level-tab.is-done-today::after 완료 점과 다크/라이트 시맨틱 토큰 기반 .retry-nudge-box([hidden] 방어 포함) 스타일 추가
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/app.js : retryModeEnabled/eliminatedWrongIdx/usedSecondChance, updateLevelTabIndicators, renderHomeView, handleCheckAnswer/finalizeAnswer, renderHistoryView, renderSettingsView, initEvents : hs_retry_mode 기반 선택형 1회 자력 재도전 보류/단서 안내/정답 바로 보기 확정 흐름, 중복 기록 방지, secondChance 기록 및 2차 자력 해결 배지, 4트랙 오늘 완료 인디케이터(aria-label 포함) 구현
+2. 검증:
+- node --check app.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 node -e 목 검증 → styles.css 중괄호 균형(219/219), 기본 즉시 채점·4트랙 오늘 완료 인디케이터, 재도전 모드 1차 보류/중복 미저장/단서 노출/2차 정답(secondChance 배지)·해설 바로 보기 1회 오답 확정 통과
+3. 미해결 / 제안:
+- 실제 브라우저(모바일 412×844 및 다크/라이트 테마)에서 1회 자력 재도전 안내 카드 및 4트랙 탭 완료 점 가독성 수동 확인 권장

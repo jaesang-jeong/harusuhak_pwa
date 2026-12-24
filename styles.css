@@ -519,6 +519,7 @@ h1 {
 }
 
 .level-tab {
+  position: relative;
   border: 0;
   background: transparent;
   color: var(--muted);
@@ -527,6 +528,17 @@ h1 {
   padding: 8px 4px;
   border-radius: 10px;
   transition: 0.15s;
+}
+
+.level-tab.is-done-today::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--correct-border);
 }
 
 .level-tab.active {
@@ -1004,6 +1016,37 @@ h1 {
 
 .secondary-btn:hover {
   background: var(--soft-2);
+}
+
+.retry-nudge-box {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--hint-box-bg);
+  border: 1px solid var(--hint-box-border);
+  color: var(--hint-box-ink);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.retry-nudge-box[hidden] {
+  display: none;
+}
+
+.retry-nudge-title {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 800;
+  margin-bottom: 4px;
+}
+
+.retry-nudge-text {
+  margin: 0 0 8px;
+}
+
+.retry-nudge-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 /* 정답 확인 및 단계별 풀이 */
