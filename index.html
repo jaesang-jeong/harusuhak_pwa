@@ -152,6 +152,8 @@
 
           <div class="options" id="options"></div>
 
+          <div class="retry-nudge-box" id="retry-nudge-box" role="status" aria-live="polite" hidden></div>
+
           <div class="action-row two-col">
             <button type="button" class="primary" id="check-btn" disabled>정답 확인</button>
             <button type="button" class="secondary-btn" id="mutate-btn" title="같은 성취기준 유형에서 숫자와 조건을 새로 생성해 풀어봅니다">
@@ -279,6 +281,18 @@
           </select>
           <p class="small-note">
             기기의 다크 모드 설정에 자동으로 맞추거나 원하는 밝기 테마로 고정할 수 있습니다.
+          </p>
+        </div>
+
+        <div class="settings-card">
+          <h4>💡 풀이 채점 방식 (자력 재도전)</h4>
+          <label for="retry-mode-select">오답 선택 시 진행 방식</label>
+          <select id="retry-mode-select">
+            <option value="off">즉시 채점 (기본: 정답 확인 시 바로 해설 표시)</option>
+            <option value="on">1회 자력 재도전 (오답 시 단서 확인 후 한 번 더 풀이)</option>
+          </select>
+          <p class="small-note">
+            자력 재도전을 켜면 첫 시도가 오답일 때 정답을 바로 보여주지 않고, 고른 보기를 제외한 뒤 힌트·오개념 단서를 보고 한 번 더 생각할 기회를 줍니다.
           </p>
         </div>
 

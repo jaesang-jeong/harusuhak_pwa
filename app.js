@@ -39,9 +39,12 @@
   let currentVariant = 0; // 0이면 오늘의 공식 문제, 1 이상이면 숫자 변형 연습 문제
   let currentDifficulty = normalizeDifficulty(localStorage.getItem('hs_difficulty')); // '하' | '중' | '상'
   let themePreference = normalizeTheme(localStorage.getItem('hs_theme')); // 'system' | 'light' | 'dark'
+  let retryModeEnabled = localStorage.getItem('hs_retry_mode') === 'on';
   let customTemplateId = null; // 교육과정 문제은행에서 특정 유형을 직접 선택한 경우
   let activeRetryLogId = null; // 오답노트에서 재도전 중인 원본 practiceLog 항목 ID
   let currentHintUsed = false; // 현재 문제 제출 전 힌트 열람 여부
+  let eliminatedWrongIdx = null;
+  let usedSecondChance = false;
 
   let currentProblem = null;
   let selectedOption = null;
@@ -484,8 +487,33 @@
     if (dateInput) dateInput.value = dKey;
   }
 
+  function updateLevelTabIndicators(dateKey, diffLevel) {
+    const normDiff = normalizeDifficulty(diffLevel);
+    const isolated = isSimulatorIsolated();
+    document.querySelectorAll('.level-tab').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.level === level);
+      if (!btn.dataset.baseLabel) {
+        btn.dataset.baseLabel = (btn.textContent || '').trim();
+      }
+      const doneToday = !isolated && Boolean(getSavedOfficialRecord(btn.dataset.level, dateKey, normDiff, null));
+      btn.classList.toggle('is-done-today', doneToday);
+      if (doneToday) {
+        btn.setAttribute('aria-label', `${btn.dataset.baseLabel} (오늘 완료)`);
+      } else {
+        btn.removeAttribute('aria-label');
+      }
+    });
+  }
+
   function renderHomeView() {
     stopSpeech();
+    eliminatedWrongIdx = null;
+    usedSecondChance = false;
+    const nudgeBox = $('retry-nudge-box');
+    if (nudgeBox) {
+      nudgeBox.hidden = true;
+      nudgeBox.innerHTML = '';
+    }
     const pack = HaruProblemBank.CURRICULUM_PACKS[level];
     const activeDate = getActiveDate();
     const dKey = formatDateKey(activeDate);
@@ -493,10 +521,8 @@
     const wkKey = `${getMondayWeekKey(activeDate)}_${level}`;
     const doneDays = progress[wkKey] || [];
 
-    // 수준 전환 탭 활성화 표시
-    document.querySelectorAll('.level-tab').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.level === level);
-    });
+    // 수준 전환 탭 활성화 및 오늘 완료 표시 동기화
+    updateLevelTabIndicators(dKey, currentDifficulty);
 
     // 주간 카드 업데이트
     $('level-pill').textContent = `${pack.level} · ${pack.targetGrade}`;
@@ -619,7 +645,7 @@
       btn.append(letter, label);
 
       btn.onclick = () => {
-        if (isAnswered) return;
+        if (isAnswered || idx === eliminatedWrongIdx) return;
         selectedOption = idx;
         document.querySelectorAll('#options .option').forEach(el => el.classList.remove('selected'));
         btn.classList.add('selected');
@@ -784,10 +810,65 @@
   function handleCheckAnswer() {
     if (selectedOption === null || isAnswered) return;
 
+    const isCorrect = selectedOption === currentProblem.answerIndex;
+    if (retryModeEnabled && !isCorrect && eliminatedWrongIdx === null) {
+      eliminatedWrongIdx = selectedOption;
+      usedSecondChance = true;
+      selectedOption = null;
+
+      const optionButtons = document.querySelectorAll('#options .option');
+      const wrongBtn = optionButtons[eliminatedWrongIdx];
+      if (wrongBtn) {
+        wrongBtn.disabled = true;
+        wrongBtn.classList.remove('selected');
+        wrongBtn.classList.add('wrong');
+      }
+
+      $('check-btn').disabled = true;
+      $('check-btn').textContent = '다시 정답 확인';
+
+      const nudgeBox = $('retry-nudge-box');
+      if (nudgeBox) {
+        const chosenLetter = String.fromCharCode(65 + eliminatedWrongIdx);
+        const reasons = Array.isArray(currentProblem.optionReasons) ? currentProblem.optionReasons : [];
+        const clueText = reasons[eliminatedWrongIdx]
+          ? `오개념 단서: ${reasons[eliminatedWrongIdx]}`
+          : `개념 힌트: ${currentProblem.hint}`;
+        nudgeBox.hidden = false;
+        nudgeBox.innerHTML = `
+          <span class="retry-nudge-title">💡 ${escapeHtml(chosenLetter)}번은 정답이 아니에요. 한 번 더 생각해 볼까요?</span>
+          <p class="retry-nudge-text">${escapeHtml(clueText)}</p>
+          <div class="retry-nudge-actions">
+            <button type="button" class="small-action-btn" id="reveal-answer-btn">정답·해설 바로 보기</button>
+          </div>
+        `;
+        const revealBtn = $('reveal-answer-btn');
+        if (revealBtn) {
+          revealBtn.onclick = () => {
+            finalizeAnswer(eliminatedWrongIdx);
+          };
+        }
+      }
+
+      toast('한 번 더 생각해 보세요! 다른 보기를 고르거나 해설을 바로 볼 수 있어요 💡');
+      return;
+    }
+
+    finalizeAnswer(selectedOption);
+  }
+
+  function finalizeAnswer(finalChoice) {
+    if (isAnswered) return;
+    const nudgeBox = $('retry-nudge-box');
+    if (nudgeBox) {
+      nudgeBox.hidden = true;
+      nudgeBox.innerHTML = '';
+    }
+
     const isolated = isSimulatorIsolated();
     if (isolated) {
       isAnswered = true;
-      showSolutionFeedback(currentProblem, selectedOption);
+      showSolutionFeedback(currentProblem, finalChoice);
       $('check-btn').disabled = true;
       $('check-btn').textContent = '테스트 모드 확인 완료 (미저장)';
       toast('시뮬레이터 모드에서는 실제 학습 기록에 저장되지 않아요 🧪');
@@ -796,14 +877,14 @@
 
     const dKey = formatDateKey(getActiveDate());
     const dayIdx = getDayIndexOfWeek(getActiveDate());
-    const isCorrect = selectedOption === currentProblem.answerIndex;
+    const isCorrect = finalChoice === currentProblem.answerIndex;
 
     // 1) 오늘의 공식 문제(variant === 0, customTemplateId === null)인 경우 일일 학습 완료 기록
     if (currentVariant === 0 && !customTemplateId) {
       const activeDiff = normalizeDifficulty(currentProblem.difficultyLevel || currentDifficulty);
       const historyKey = getOfficialHistoryKey(level, dKey, activeDiff);
       history[historyKey] = {
-        choice: selectedOption,
+        choice: finalChoice,
         answerIndex: currentProblem.answerIndex,
         isCorrect,
         templateId: currentProblem.templateId,
@@ -853,19 +934,20 @@
       difficulty: currentProblem.difficulty,
       variant: currentVariant,
       question: currentProblem.question,
-      selectedText: currentProblem.options[selectedOption],
+      selectedText: currentProblem.options[finalChoice],
       correctText: currentProblem.options[currentProblem.answerIndex],
-      selectedReason: (!isCorrect && Array.isArray(currentProblem.optionReasons) && currentProblem.optionReasons[selectedOption])
-        ? currentProblem.optionReasons[selectedOption]
+      selectedReason: (!isCorrect && Array.isArray(currentProblem.optionReasons) && currentProblem.optionReasons[finalChoice])
+        ? currentProblem.optionReasons[finalChoice]
         : '',
       isCorrect,
-      hintUsed: currentHintUsed
+      hintUsed: currentHintUsed,
+      secondChance: usedSecondChance
     });
     if (practiceLog.length > 100) practiceLog = practiceLog.slice(0, 100);
     localStorage.setItem('hs_practice_log', JSON.stringify(practiceLog));
 
     isAnswered = true;
-    showSolutionFeedback(currentProblem, selectedOption);
+    showSolutionFeedback(currentProblem, finalChoice);
     const feedbackEl = $('feedback');
     if (feedbackEl && typeof feedbackEl.scrollIntoView === 'function') {
       feedbackEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -891,11 +973,14 @@
       if (dot) dot.textContent = '✓';
     }
 
+    updateLevelTabIndicators(dKey, currentProblem.difficultyLevel || currentDifficulty);
     renderHistoryView();
     toast(
       resolvedWrongEntry
         ? '오답 복습 완료! 해당 오답이 복습 완료로 정리되었어요 ✓'
-        : (isCorrect ? '정답입니다! 훌륭해요 🎯' : '해설을 읽고 변형 문제로 복습해 보세요 💪')
+        : (isCorrect && usedSecondChance
+            ? '두 번째 시도에 스스로 풀어냈어요! 👏'
+            : (isCorrect ? '정답입니다! 훌륭해요 🎯' : '해설을 읽고 변형 문제로 복습해 보세요 💪'))
     );
   }
 
@@ -1067,6 +1152,9 @@
         const hintBadge = typeof item.hintUsed === 'boolean'
           ? `<span class="meta-pill ${item.hintUsed ? 'hint-used' : 'self-solved'}">${item.hintUsed ? '힌트 참고' : '자력 풀이'}</span>`
           : '';
+        const secondChanceBadge = item.secondChance && item.isCorrect
+          ? '<span class="meta-pill self-solved">2차 자력 해결</span>'
+          : '';
         const resolvedNote = isResolved && item.resolvedDateKey
           ? ` · ${escapeHtml(item.resolvedDateKey)} 재도전 완료`
           : '';
@@ -1082,6 +1170,7 @@
           <div class="history-item-head">
             <span>${escapeHtml(item.dateKey)} · <strong>${escapeHtml(item.standardCode)}</strong> ${escapeHtml(item.unit)}${diffTag}</span>
             <span class="history-pills">
+              ${secondChanceBadge}
               ${hintBadge}
               <span class="status-pill ${statusClass}">
                 ${statusLabel}
@@ -1280,6 +1369,8 @@
     $('level-select').value = level;
     const themeSelect = $('theme-select');
     if (themeSelect) themeSelect.value = themePreference;
+    const retryModeSelect = $('retry-mode-select');
+    if (retryModeSelect) retryModeSelect.value = retryModeEnabled ? 'on' : 'off';
     const swStatus = $('sw-status');
     const netBadge = $('net-status-badge');
     const checkBtn = $('sw-check-update-btn');
@@ -1533,6 +1624,17 @@
           dark: '다크 모드'
         };
         toast(`화면 테마를 [${labelMap[themePreference]}]로 변경했어`);
+      };
+    }
+
+    const retryModeSelect = $('retry-mode-select');
+    if (retryModeSelect) {
+      retryModeSelect.onchange = e => {
+        retryModeEnabled = e.target.value === 'on';
+        localStorage.setItem('hs_retry_mode', retryModeEnabled ? 'on' : 'off');
+        toast(retryModeEnabled
+          ? '1회 자력 재도전 모드를 켰어요 💡'
+          : '즉시 채점 모드로 전환했어요');
       };
     }
 
