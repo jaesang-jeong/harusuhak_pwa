@@ -1867,6 +1867,28 @@ h1 {
   border-color: var(--accent-dark);
 }
 
+.net-badge.is-warn {
+  background: var(--sim-bg);
+  color: var(--sim-ink);
+  border-color: var(--sim-border);
+}
+
+.import-mode-group {
+  margin: 10px 0 12px;
+}
+
+.import-mode-group label {
+  margin-bottom: 6px;
+}
+
+.import-mode-group select {
+  margin-bottom: 0;
+}
+
+#storage-persist-btn[hidden] {
+  display: none;
+}
+
 @media (min-width: 600px) {
   .app {
     padding-top: 28px;

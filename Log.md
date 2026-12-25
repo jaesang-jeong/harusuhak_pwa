@@ -278,3 +278,18 @@
 - 일회성 node -e 목 검증 → styles.css 중괄호 균형(224/224), 이번 주/지난 주 이동·미래 주 클램프·비격리 복습, Clipboard API 및 execCommand('copy') 폴백(문제/내 선택/정답/단계별 풀이/공식/내 메모 포함), 4개 탭 document.title 동기화 통과
 3. 미해결 / 제안:
 - 실제 브라우저(모바일 412×844, 다크/라이트 테마)에서 주간 이동 바 및 채점 헤더 액션 버튼(풀이 복사/해설 듣기) 줄바꿈과 실제 클립보드 복사 수동 확인 권장
+
+
+## 2026-12-26 08:11 — 로컬 학습 데이터 안전 계층 강화 (JSON 백업 복원·localStorage 안전 래퍼·멀티탭 동기화·영속 보호)
+
+[DONE]
+1. 수정 파일:
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/index.html : #view-settings 학습 데이터 관리 카드 : 브라우저 저장소 보호 상태 행(#storage-persist-status, #storage-persist-badge), 복원 방식 선택(#import-mode-select), JSON 백업 복원 버튼·파일 입력(#import-btn, #import-file-input) 및 영속 보호 요청 버튼(#storage-persist-btn) 추가
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/styles.css : .net-badge.is-warn, .import-mode-group, #storage-persist-btn[hidden] : 다크/라이트 시맨틱 토큰 기반 최소 스타일 추가
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/app.js : 스토리지 안전 래퍼(safeGetStorage/safeSetStorage/safeRemoveStorage), 스키마 검증·정규화 및 JSON 백업 내보내기(schemaVersion=2)·복원(병합/덮어쓰기), storage 이벤트 멀티탭 동기화(reloadStateFromStorage), navigator.storage.persist()/estimate() 연동 및 전체 localStorage 직접 호출 치환
+2. 검증:
+- node --check app.js && node --check problem-bank.js && node --check sw.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 node -e 목 검증 → styles.css 중괄호 균형(229/229), export schemaVersion=2, persist/estimate, 비정상 JSON/프로토타입 오염 차단, merge/overwrite 복원, storage 이벤트 멀티탭 동기화, QuotaExceededError 자동 절삭 재시도, SecurityError 무중단 통과
+3. 미해결 / 제안:
+- 실제 브라우저(모바일 Safari/Chrome 및 다크/라이트 테마)에서 JSON 파일 백업·복원 다이얼로그 및 저장소 영속 보호 표시 수동 확인 권장
