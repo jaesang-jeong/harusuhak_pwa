@@ -11,21 +11,224 @@
   const $ = id => document.getElementById(id);
   const DAY_NAMES = ['월', '화', '수', '목', '금', '토', '일'];
   const STUDY_NOTE_MAX_LEN = 200;
+  const BACKUP_SCHEMA_VERSION = 2;
+  const MAX_BACKUP_FILE_BYTES = 2 * 1024 * 1024;
+  const MAX_PRACTICE_LOG_ITEMS = 100;
+  const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+  const VALID_LEVELS = new Set(['basic', 'middle', 'high', 'life']);
+  const SYNCED_STORAGE_KEYS = new Set([
+    'hs_level',
+    'hs_difficulty',
+    'hs_theme',
+    'hs_retry_mode',
+    'hs_progress',
+    'hs_history',
+    'hs_practice_log',
+    'hs_notes',
+    'hs_variation_count'
+  ]);
+  const PROGRESS_KEY_RE = /^\d{4}-\d{2}-\d{2}_(basic|middle|high|life)$/;
+  const HISTORY_KEY_RE = /^(basic|middle|high|life)_\d{4}-\d{2}-\d{2}(?:_(?:하|중|상))?$/;
+  const TEMPLATE_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+
+  let storageWarningShown = false;
+  let storagePersistenceState = 'checking'; // 'checking' | 'persisted' | 'not-persisted' | 'unsupported'
+  let storageUsageText = '';
+  let autoPersistAttempted = false;
 
   // ---------------------------------------------------------------------------
   // 1. 상태 관리 및 로컬 스토리지 연동
   // ---------------------------------------------------------------------------
-  let level = localStorage.getItem('hs_level') || 'middle';
+  function isQuotaExceededError(err) {
+    if (!err) return false;
+    return err.name === 'QuotaExceededError'
+      || err.name === 'NS_ERROR_DOM_QUOTA_REACHED'
+      || err.code === 22
+      || err.code === 1014;
+  }
+
+  function safeGetStorage(key, fallback = null) {
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return fallback;
+      const value = localStorage.getItem(key);
+      return value === null ? fallback : value;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function notifyStorageWriteFailure() {
+    if (storageWarningShown) return;
+    storageWarningShown = true;
+    if (typeof document !== 'undefined' && document.getElementById('toast')) {
+      toast('브라우저 저장 공간이 부족하거나 제한되어 기록을 저장하지 못했어요. JSON 백업을 권장해요.');
+    }
+  }
+
+  function safeSetStorage(key, value) {
+    const serialized = String(value);
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) {
+        notifyStorageWriteFailure();
+        return false;
+      }
+      localStorage.setItem(key, serialized);
+      return true;
+    } catch (err) {
+      if (isQuotaExceededError(err) && Array.isArray(practiceLog) && practiceLog.length > 20) {
+        const reducedCount = Math.max(20, Math.floor(practiceLog.length / 2));
+        practiceLog = practiceLog.slice(0, reducedCount);
+        try {
+          localStorage.setItem('hs_practice_log', JSON.stringify(practiceLog));
+          if (key === 'hs_practice_log') {
+            toast(`저장 공간이 부족해 오래된 풀이 로그를 정리하고 최근 ${reducedCount}건을 유지했어요.`);
+            return true;
+          }
+          localStorage.setItem(key, serialized);
+          toast(`저장 공간이 부족해 오래된 풀이 로그를 정리하고 기록을 저장했어요.`);
+          return true;
+        } catch (_) {
+          notifyStorageWriteFailure();
+          return false;
+        }
+      }
+      notifyStorageWriteFailure();
+      return false;
+    }
+  }
+
+  function safeRemoveStorage(key) {
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return false;
+      localStorage.removeItem(key);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isPlainObject(val) {
+    return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+  }
+
+  function isSafeKey(key) {
+    return typeof key === 'string' && key.length > 0 && key.length <= 120 && !DANGEROUS_KEYS.has(key);
+  }
+
+  function sanitizeProgressMap(raw) {
+    const cleaned = {};
+    if (!isPlainObject(raw)) return cleaned;
+    for (const [key, val] of Object.entries(raw)) {
+      if (!isSafeKey(key) || !PROGRESS_KEY_RE.test(key) || !Array.isArray(val)) continue;
+      const days = Array.from(new Set(
+        val
+          .map(n => Number(n))
+          .filter(n => Number.isInteger(n) && n >= 0 && n <= 6)
+      )).sort((a, b) => a - b);
+      if (days.length > 0) {
+        cleaned[key] = days;
+      }
+    }
+    return cleaned;
+  }
+
+  function sanitizeHistoryRecord(val) {
+    if (typeof val === 'number') {
+      return Number.isInteger(val) && val >= 0 && val <= 3 ? val : null;
+    }
+    if (!isPlainObject(val)) return null;
+    const choice = Number(val.choice);
+    if (!Number.isInteger(choice) || choice < 0 || choice > 3) return null;
+    const rec = { choice };
+    if (typeof val.answerIndex === 'number' && Number.isInteger(val.answerIndex) && val.answerIndex >= 0 && val.answerIndex <= 3) {
+      rec.answerIndex = val.answerIndex;
+    }
+    if (typeof val.isCorrect === 'boolean') rec.isCorrect = val.isCorrect;
+    if (typeof val.templateId === 'string' && TEMPLATE_ID_RE.test(val.templateId)) {
+      rec.templateId = val.templateId;
+    }
+    if (typeof val.difficultyLevel === 'string') {
+      rec.difficultyLevel = normalizeDifficulty(val.difficultyLevel);
+    }
+    if (typeof val.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val.dateKey)) {
+      rec.dateKey = val.dateKey;
+    }
+    return rec;
+  }
+
+  function sanitizeHistoryMap(raw) {
+    const cleaned = {};
+    if (!isPlainObject(raw)) return cleaned;
+    for (const [key, val] of Object.entries(raw)) {
+      if (!isSafeKey(key) || !HISTORY_KEY_RE.test(key)) continue;
+      const rec = sanitizeHistoryRecord(val);
+      if (rec !== null) {
+        cleaned[key] = rec;
+      }
+    }
+    return cleaned;
+  }
+
+  function sanitizePracticeLog(raw) {
+    if (!Array.isArray(raw)) return [];
+    const cleaned = [];
+    for (const item of raw) {
+      if (!isPlainObject(item)) continue;
+      const dateKey = typeof item.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.dateKey)
+        ? item.dateKey
+        : '';
+      const templateId = typeof item.templateId === 'string' && TEMPLATE_ID_RE.test(item.templateId)
+        ? item.templateId
+        : '';
+      const question = String(item.question ?? '').slice(0, 1000);
+      if (!dateKey && !templateId && !question) continue;
+      const entry = {
+        id: typeof item.id === 'string' && item.id.trim()
+          ? item.id.trim().slice(0, 100)
+          : `${Date.now()}_${cleaned.length}_${Math.random().toString(36).slice(2, 6)}`,
+        dateKey,
+        timestamp: typeof item.timestamp === 'string' ? item.timestamp.slice(0, 60) : '',
+        level: VALID_LEVELS.has(item.level) ? item.level : 'middle',
+        levelName: String(item.levelName ?? '').slice(0, 80),
+        templateId,
+        standardCode: String(item.standardCode ?? '').slice(0, 40),
+        unit: String(item.unit ?? '').slice(0, 120),
+        difficultyLevel: normalizeDifficulty(item.difficultyLevel),
+        difficulty: String(item.difficulty ?? '').slice(0, 60),
+        variant: Number.isFinite(Number(item.variant)) && Number(item.variant) >= 0 ? Math.floor(Number(item.variant)) : 0,
+        question,
+        selectedText: String(item.selectedText ?? '').slice(0, 300),
+        correctText: String(item.correctText ?? '').slice(0, 300),
+        selectedReason: String(item.selectedReason ?? '').slice(0, 300),
+        isCorrect: Boolean(item.isCorrect)
+      };
+      if (typeof item.hintUsed === 'boolean') entry.hintUsed = item.hintUsed;
+      if (typeof item.secondChance === 'boolean') entry.secondChance = item.secondChance;
+      if (typeof item.resolved === 'boolean') entry.resolved = item.resolved;
+      if (typeof item.resolvedAt === 'string') entry.resolvedAt = item.resolvedAt.slice(0, 60);
+      if (typeof item.resolvedDateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.resolvedDateKey)) {
+        entry.resolvedDateKey = item.resolvedDateKey;
+      }
+      cleaned.push(entry);
+      if (cleaned.length >= MAX_PRACTICE_LOG_ITEMS) break;
+    }
+    return cleaned;
+  }
+
+  function sanitizeVariationCount(raw) {
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num < 0) return 0;
+    return Math.floor(num);
+  }
+
+  let level = safeGetStorage('hs_level', 'middle') || 'middle';
   if (!HaruProblemBank.CURRICULUM_PACKS[level]) level = 'middle';
 
-  let progress = safeParseJSON(localStorage.getItem('hs_progress'), {});
-  if (!progress || typeof progress !== 'object' || Array.isArray(progress)) progress = {};
-  let history = safeParseJSON(localStorage.getItem('hs_history'), {});
-  if (!history || typeof history !== 'object' || Array.isArray(history)) history = {};
-  let practiceLog = safeParseJSON(localStorage.getItem('hs_practice_log'), []);
-  if (!Array.isArray(practiceLog)) practiceLog = [];
-  let studyNotes = sanitizeStudyNotes(safeParseJSON(localStorage.getItem('hs_notes'), {}));
-  let variationSolvedCount = Number(localStorage.getItem('hs_variation_count') || 0);
+  let progress = sanitizeProgressMap(safeParseJSON(safeGetStorage('hs_progress'), {}));
+  let history = sanitizeHistoryMap(safeParseJSON(safeGetStorage('hs_history'), {}));
+  let practiceLog = sanitizePracticeLog(safeParseJSON(safeGetStorage('hs_practice_log'), []));
+  let studyNotes = sanitizeStudyNotes(safeParseJSON(safeGetStorage('hs_notes'), {}));
+  let variationSolvedCount = sanitizeVariationCount(safeGetStorage('hs_variation_count', '0'));
 
   // 현재 화면 제어 상태
   let activeTab = 'home'; // 'home' | 'curriculum' | 'history' | 'settings'
@@ -37,9 +240,9 @@
   let simDateObj = null; // null이면 실제 오늘 날짜 사용
   let isDevSimMode = false; // 개발 시뮬레이터/미래 날짜 격리 여부 (실제 기록 미저장)
   let currentVariant = 0; // 0이면 오늘의 공식 문제, 1 이상이면 숫자 변형 연습 문제
-  let currentDifficulty = normalizeDifficulty(localStorage.getItem('hs_difficulty')); // '하' | '중' | '상'
-  let themePreference = normalizeTheme(localStorage.getItem('hs_theme')); // 'system' | 'light' | 'dark'
-  let retryModeEnabled = localStorage.getItem('hs_retry_mode') === 'on';
+  let currentDifficulty = normalizeDifficulty(safeGetStorage('hs_difficulty')); // '하' | '중' | '상'
+  let themePreference = normalizeTheme(safeGetStorage('hs_theme')); // 'system' | 'light' | 'dark'
+  let retryModeEnabled = safeGetStorage('hs_retry_mode') === 'on';
   let customTemplateId = null; // 교육과정 문제은행에서 특정 유형을 직접 선택한 경우
   let activeRetryLogId = null; // 오답노트에서 재도전 중인 원본 practiceLog 항목 ID
   let currentHintUsed = false; // 현재 문제 제출 전 힌트 열람 여부
@@ -110,20 +313,278 @@
 
   function sanitizeStudyNotes(raw) {
     const cleanedMap = {};
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return cleanedMap;
+    if (!isPlainObject(raw)) return cleanedMap;
     for (const [key, val] of Object.entries(raw)) {
-      if (!key) continue;
+      if (!isSafeKey(key) || !TEMPLATE_ID_RE.test(key)) continue;
       const rawText = typeof val === 'string'
         ? val
-        : (val && typeof val === 'object' ? val.text : '');
+        : (isPlainObject(val) ? val.text : '');
       const text = String(rawText ?? '').trim().slice(0, STUDY_NOTE_MAX_LEN);
       if (!text) continue;
-      const updatedAt = (val && typeof val === 'object' && typeof val.updatedAt === 'string')
-        ? val.updatedAt
+      const updatedAt = (isPlainObject(val) && typeof val.updatedAt === 'string')
+        ? val.updatedAt.slice(0, 60)
         : '';
       cleanedMap[key] = updatedAt ? { text, updatedAt } : { text };
     }
     return cleanedMap;
+  }
+
+  function validateAndNormalizeBackup(raw) {
+    if (!isPlainObject(raw)) {
+      return { ok: false, error: '백업 파일 형식이 올바르지 않아요. (최상위 JSON 객체 필요)' };
+    }
+    const recognizedKeys = [
+      'progress',
+      'history',
+      'practiceLog',
+      'notes',
+      'variationSolvedCount',
+      'level',
+      'difficulty',
+      'theme',
+      'retryMode'
+    ];
+    const hasRecognized = recognizedKeys.some(k => Object.prototype.hasOwnProperty.call(raw, k));
+    if (!hasRecognized) {
+      return { ok: false, error: '하루수학 학습 기록 백업 파일이 아닌 것 같아요.' };
+    }
+
+    if (Object.prototype.hasOwnProperty.call(raw, 'progress') && !isPlainObject(raw.progress)) {
+      return { ok: false, error: '주간 달성도(progress) 형식이 손상되었어요.' };
+    }
+    if (Object.prototype.hasOwnProperty.call(raw, 'history') && !isPlainObject(raw.history)) {
+      return { ok: false, error: '일일 풀이 기록(history) 형식이 손상되었어요.' };
+    }
+    if (Object.prototype.hasOwnProperty.call(raw, 'practiceLog') && !Array.isArray(raw.practiceLog)) {
+      return { ok: false, error: '상세 풀이 로그(practiceLog) 형식이 손상되었어요.' };
+    }
+    if (Object.prototype.hasOwnProperty.call(raw, 'notes') && !isPlainObject(raw.notes)) {
+      return { ok: false, error: '성취기준 메모(notes) 형식이 손상되었어요.' };
+    }
+    if (Object.prototype.hasOwnProperty.call(raw, 'variationSolvedCount') && !Number.isFinite(Number(raw.variationSolvedCount))) {
+      return { ok: false, error: '변형 문제 횟수(variationSolvedCount) 형식이 손상되었어요.' };
+    }
+
+    const data = {
+      hasProgress: Object.prototype.hasOwnProperty.call(raw, 'progress'),
+      hasHistory: Object.prototype.hasOwnProperty.call(raw, 'history'),
+      hasPracticeLog: Object.prototype.hasOwnProperty.call(raw, 'practiceLog'),
+      hasNotes: Object.prototype.hasOwnProperty.call(raw, 'notes'),
+      hasVariationCount: Object.prototype.hasOwnProperty.call(raw, 'variationSolvedCount'),
+      hasLevel: Object.prototype.hasOwnProperty.call(raw, 'level') && VALID_LEVELS.has(raw.level),
+      hasDifficulty: Object.prototype.hasOwnProperty.call(raw, 'difficulty'),
+      hasTheme: Object.prototype.hasOwnProperty.call(raw, 'theme'),
+      hasRetryMode: Object.prototype.hasOwnProperty.call(raw, 'retryMode'),
+      progress: sanitizeProgressMap(raw.progress),
+      history: sanitizeHistoryMap(raw.history),
+      practiceLog: sanitizePracticeLog(raw.practiceLog),
+      notes: sanitizeStudyNotes(raw.notes),
+      variationSolvedCount: sanitizeVariationCount(raw.variationSolvedCount),
+      level: VALID_LEVELS.has(raw.level) ? raw.level : level,
+      difficulty: normalizeDifficulty(raw.difficulty),
+      theme: normalizeTheme(raw.theme),
+      retryMode: raw.retryMode === 'on' || raw.retryMode === true
+    };
+
+    const summary = {
+      historyCount: Object.keys(data.history).length,
+      weekCount: Object.keys(data.progress).length,
+      logCount: data.practiceLog.length,
+      noteCount: Object.keys(data.notes).length
+    };
+    return { ok: true, data, summary };
+  }
+
+  function mergePracticeLogs(existing, incoming) {
+    const byKey = new Map();
+    const getLogKey = entry => {
+      if (entry.id) return `id:${entry.id}`;
+      return `sig:${entry.dateKey}|${entry.templateId}|${entry.timestamp}|${entry.question}`;
+    };
+    const upsert = entry => {
+      const k = getLogKey(entry);
+      if (!byKey.has(k)) {
+        byKey.set(k, { ...entry });
+        return;
+      }
+      const prev = byKey.get(k);
+      const merged = { ...prev };
+      if (entry.resolved && !prev.resolved) {
+        merged.resolved = true;
+        if (entry.resolvedAt) merged.resolvedAt = entry.resolvedAt;
+        if (entry.resolvedDateKey) merged.resolvedDateKey = entry.resolvedDateKey;
+      }
+      if (!merged.selectedReason && entry.selectedReason) merged.selectedReason = entry.selectedReason;
+      if (typeof merged.hintUsed !== 'boolean' && typeof entry.hintUsed === 'boolean') merged.hintUsed = entry.hintUsed;
+      if (typeof merged.secondChance !== 'boolean' && typeof entry.secondChance === 'boolean') merged.secondChance = entry.secondChance;
+      byKey.set(k, merged);
+    };
+    existing.forEach(upsert);
+    incoming.forEach(upsert);
+
+    return Array.from(byKey.values())
+      .sort((a, b) => {
+        const ta = a.timestamp || a.dateKey || '';
+        const tb = b.timestamp || b.dateKey || '';
+        if (ta === tb) return 0;
+        return tb > ta ? 1 : -1;
+      })
+      .slice(0, MAX_PRACTICE_LOG_ITEMS);
+  }
+
+  function applyBackupData(data, mode = 'merge') {
+    if (mode === 'overwrite') {
+      progress = data.hasProgress ? data.progress : {};
+      history = data.hasHistory ? data.history : {};
+      practiceLog = data.hasPracticeLog ? data.practiceLog : [];
+      studyNotes = data.hasNotes ? data.notes : {};
+      variationSolvedCount = data.hasVariationCount ? data.variationSolvedCount : 0;
+      if (data.hasLevel) level = data.level;
+      if (data.hasDifficulty) currentDifficulty = data.difficulty;
+      if (data.hasTheme) themePreference = data.theme;
+      if (data.hasRetryMode) retryModeEnabled = data.retryMode;
+    } else {
+      const mergedProgress = sanitizeProgressMap(progress);
+      for (const [wkKey, days] of Object.entries(data.progress)) {
+        const combined = new Set([...(mergedProgress[wkKey] || []), ...days]);
+        mergedProgress[wkKey] = Array.from(combined).sort((a, b) => a - b);
+      }
+      progress = mergedProgress;
+
+      const mergedHistory = sanitizeHistoryMap(history);
+      for (const [hKey, rec] of Object.entries(data.history)) {
+        if (!Object.prototype.hasOwnProperty.call(mergedHistory, hKey)) {
+          mergedHistory[hKey] = rec;
+        } else if (typeof mergedHistory[hKey] !== 'object' && typeof rec === 'object') {
+          mergedHistory[hKey] = rec;
+        }
+      }
+      history = mergedHistory;
+
+      practiceLog = mergePracticeLogs(practiceLog, data.practiceLog);
+
+      const mergedNotes = sanitizeStudyNotes(studyNotes);
+      for (const [tplId, entry] of Object.entries(data.notes)) {
+        if (!Object.prototype.hasOwnProperty.call(mergedNotes, tplId)) {
+          mergedNotes[tplId] = entry;
+          continue;
+        }
+        const curTs = mergedNotes[tplId].updatedAt || '';
+        const newTs = entry.updatedAt || '';
+        if (newTs && (!curTs || newTs > curTs)) {
+          mergedNotes[tplId] = entry;
+        }
+      }
+      studyNotes = mergedNotes;
+
+      variationSolvedCount = Math.max(variationSolvedCount, data.variationSolvedCount);
+    }
+
+    const okProgress = safeSetStorage('hs_progress', JSON.stringify(progress));
+    const okHistory = safeSetStorage('hs_history', JSON.stringify(history));
+    const okLog = safeSetStorage('hs_practice_log', JSON.stringify(practiceLog));
+    const okNotes = safeSetStorage('hs_notes', JSON.stringify(studyNotes));
+    const okVar = safeSetStorage('hs_variation_count', String(variationSolvedCount));
+    if (mode === 'overwrite') {
+      if (data.hasLevel) safeSetStorage('hs_level', level);
+      if (data.hasDifficulty) safeSetStorage('hs_difficulty', currentDifficulty);
+      if (data.hasTheme) safeSetStorage('hs_theme', themePreference);
+      if (data.hasRetryMode) safeSetStorage('hs_retry_mode', retryModeEnabled ? 'on' : 'off');
+    }
+
+    applyTheme(themePreference);
+    currentVariant = 0;
+    customTemplateId = null;
+    activeRetryLogId = null;
+    renderAll();
+
+    const allSaved = okProgress && okHistory && okLog && okNotes && okVar;
+    if (allSaved) {
+      requestStoragePersistenceIfNeeded();
+    }
+    return allSaved;
+  }
+
+  function readFileAsText(file) {
+    if (file && typeof file.text === 'function') {
+      return file.text();
+    }
+    return new Promise((resolve, reject) => {
+      if (typeof FileReader !== 'function') {
+        reject(new Error('FileReader unavailable'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ''));
+      reader.onerror = () => reject(reader.error || new Error('File read error'));
+      reader.readAsText(file, 'utf-8');
+    });
+  }
+
+  function reloadStateFromStorage(changedKey = null) {
+    if (changedKey !== null && !SYNCED_STORAGE_KEYS.has(changedKey)) return;
+
+    const storedLevel = safeGetStorage('hs_level', level);
+    if (storedLevel && HaruProblemBank.CURRICULUM_PACKS[storedLevel]) {
+      level = storedLevel;
+    }
+    currentDifficulty = normalizeDifficulty(safeGetStorage('hs_difficulty', currentDifficulty));
+    themePreference = normalizeTheme(safeGetStorage('hs_theme', themePreference));
+    retryModeEnabled = safeGetStorage('hs_retry_mode', retryModeEnabled ? 'on' : 'off') === 'on';
+    progress = sanitizeProgressMap(safeParseJSON(safeGetStorage('hs_progress'), {}));
+    history = sanitizeHistoryMap(safeParseJSON(safeGetStorage('hs_history'), {}));
+    practiceLog = sanitizePracticeLog(safeParseJSON(safeGetStorage('hs_practice_log'), []));
+    studyNotes = sanitizeStudyNotes(safeParseJSON(safeGetStorage('hs_notes'), {}));
+    variationSolvedCount = sanitizeVariationCount(safeGetStorage('hs_variation_count', '0'));
+
+    applyTheme(themePreference);
+    renderAll();
+  }
+
+  function formatBytesKo(bytes) {
+    const n = Number(bytes);
+    if (!Number.isFinite(n) || n < 0) return '';
+    if (n < 1024) return `${Math.round(n)} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  async function refreshStoragePersistenceStatus(requestPersist = false) {
+    if (typeof navigator === 'undefined' || !navigator.storage || typeof navigator.storage.persisted !== 'function') {
+      storagePersistenceState = 'unsupported';
+      storageUsageText = '';
+      renderSettingsView();
+      return storagePersistenceState;
+    }
+    try {
+      let persisted = await navigator.storage.persisted();
+      if (requestPersist && !persisted && typeof navigator.storage.persist === 'function') {
+        persisted = await navigator.storage.persist();
+      }
+      storagePersistenceState = persisted ? 'persisted' : 'not-persisted';
+    } catch (_) {
+      storagePersistenceState = 'unsupported';
+    }
+
+    try {
+      if (typeof navigator.storage.estimate === 'function') {
+        const est = await navigator.storage.estimate();
+        if (est && typeof est.usage === 'number') {
+          storageUsageText = formatBytesKo(est.usage);
+        }
+      }
+    } catch (_) {
+      storageUsageText = '';
+    }
+
+    renderSettingsView();
+    return storagePersistenceState;
+  }
+
+  function requestStoragePersistenceIfNeeded() {
+    if (autoPersistAttempted || storagePersistenceState !== 'not-persisted') return;
+    autoPersistAttempted = true;
+    refreshStoragePersistenceStatus(true).catch(() => {});
   }
 
   function getStudyNote(templateId) {
@@ -145,9 +606,7 @@
         updatedAt: new Date().toISOString()
       };
     }
-    try {
-      localStorage.setItem('hs_notes', JSON.stringify(studyNotes));
-    } catch (_) {}
+    safeSetStorage('hs_notes', JSON.stringify(studyNotes));
     return { saved: Boolean(cleaned), text: cleaned };
   }
 
@@ -1032,18 +1491,18 @@
         difficultyLevel: activeDiff,
         dateKey: dKey
       };
-      localStorage.setItem('hs_history', JSON.stringify(history));
+      safeSetStorage('hs_history', JSON.stringify(history));
 
       const wkKey = `${getMondayWeekKey(getActiveDate())}_${level}`;
       progress[wkKey] = progress[wkKey] || [];
       if (!progress[wkKey].includes(dayIdx)) {
         progress[wkKey].push(dayIdx);
       }
-      localStorage.setItem('hs_progress', JSON.stringify(progress));
+      safeSetStorage('hs_progress', JSON.stringify(progress));
     } else {
       // 변형 문제 연습 횟수 증가
       variationSolvedCount++;
-      localStorage.setItem('hs_variation_count', String(variationSolvedCount));
+      safeSetStorage('hs_variation_count', String(variationSolvedCount));
     }
 
     // 2) 오답노트 재도전 성공 시 원본 미해결 오답을 복습 완료 상태로 전환
@@ -1084,8 +1543,9 @@
       hintUsed: currentHintUsed,
       secondChance: usedSecondChance
     });
-    if (practiceLog.length > 100) practiceLog = practiceLog.slice(0, 100);
-    localStorage.setItem('hs_practice_log', JSON.stringify(practiceLog));
+    if (practiceLog.length > MAX_PRACTICE_LOG_ITEMS) practiceLog = practiceLog.slice(0, MAX_PRACTICE_LOG_ITEMS);
+    safeSetStorage('hs_practice_log', JSON.stringify(practiceLog));
+    requestStoragePersistenceIfNeeded();
 
     isAnswered = true;
     showSolutionFeedback(currentProblem, finalChoice);
@@ -1220,7 +1680,7 @@
         const action = btn.dataset.action;
 
         level = targetLevel;
-        localStorage.setItem('hs_level', level);
+        safeSetStorage('hs_level', level);
         customTemplateId = tId;
         activeRetryLogId = null;
         currentVariant = action === 'mutate-template' ? Math.floor(Math.random() * 50) + 1 : 0;
@@ -1341,11 +1801,11 @@
         const retryLevel = btn.dataset.retryLevel;
         if (retryLevel && HaruProblemBank.CURRICULUM_PACKS[retryLevel]) {
           level = retryLevel;
-          localStorage.setItem('hs_level', level);
+          safeSetStorage('hs_level', level);
         }
         if (btn.dataset.retryDiff) {
           currentDifficulty = normalizeDifficulty(btn.dataset.retryDiff);
-          localStorage.setItem('hs_difficulty', currentDifficulty);
+          safeSetStorage('hs_difficulty', currentDifficulty);
         }
         activeRetryLogId = (btn.dataset.retryUnresolved === 'true' && btn.dataset.retryLogId)
           ? btn.dataset.retryLogId
@@ -1363,7 +1823,7 @@
         const deleteId = btn.dataset.deleteLogId;
         if (!deleteId) return;
         practiceLog = practiceLog.filter(entry => entry && entry.id !== deleteId);
-        localStorage.setItem('hs_practice_log', JSON.stringify(practiceLog));
+        safeSetStorage('hs_practice_log', JSON.stringify(practiceLog));
         if (activeRetryLogId === deleteId) {
           activeRetryLogId = null;
         }
@@ -1553,6 +2013,47 @@
         ? '✨ 새 버전 지금 적용하기'
         : '🔄 앱 업데이트 확인';
     }
+
+    const persistStatus = $('storage-persist-status');
+    const persistBadge = $('storage-persist-badge');
+    const persistBtn = $('storage-persist-btn');
+    const usageSuffix = storageUsageText ? ` · 사용량 약 ${storageUsageText}` : '';
+
+    if (persistBadge) {
+      persistBadge.classList.remove('is-offline', 'is-update', 'is-warn');
+      if (storagePersistenceState === 'persisted') {
+        persistBadge.textContent = '보호됨';
+      } else if (storagePersistenceState === 'not-persisted') {
+        persistBadge.textContent = '미보호';
+        persistBadge.classList.add('is-warn');
+      } else if (storagePersistenceState === 'unsupported') {
+        persistBadge.textContent = '미지원';
+        persistBadge.classList.add('is-offline');
+      } else {
+        persistBadge.textContent = '확인 중';
+        persistBadge.classList.add('is-offline');
+      }
+    }
+
+    if (persistStatus) {
+      if (storagePersistenceState === 'persisted') {
+        persistStatus.textContent = `영속 저장 보호 활성화됨 (자동 삭제 방지)${usageSuffix}`;
+      } else if (storagePersistenceState === 'not-persisted') {
+        persistStatus.textContent = `저장 공간 부족 시 브라우저가 데이터를 정리할 수 있어요. 보호 요청 또는 주기적 백업을 권장해요.${usageSuffix}`;
+      } else if (storagePersistenceState === 'unsupported') {
+        persistStatus.textContent = `이 브라우저는 영속 보호 API를 지원하지 않아요. 주기적인 JSON 백업을 권장해요.${usageSuffix}`;
+      } else {
+        persistStatus.textContent = '저장소 보호 상태 확인 중…';
+      }
+    }
+
+    if (persistBtn) {
+      const canRequest = storagePersistenceState === 'not-persisted'
+        && typeof navigator !== 'undefined'
+        && navigator.storage
+        && typeof navigator.storage.persist === 'function';
+      persistBtn.hidden = !canRequest;
+    }
   }
 
   function setTab(tabName) {
@@ -1596,7 +2097,7 @@
     document.querySelectorAll('.level-tab').forEach(btn => {
       btn.onclick = () => {
         level = btn.dataset.level;
-        localStorage.setItem('hs_level', level);
+        safeSetStorage('hs_level', level);
         currentVariant = 0;
         customTemplateId = null;
         activeRetryLogId = null;
@@ -1636,7 +2137,7 @@
           const newDiff = normalizeDifficulty(btn.dataset.diff);
           if (currentDifficulty !== newDiff) {
             currentDifficulty = newDiff;
-            localStorage.setItem('hs_difficulty', currentDifficulty);
+            safeSetStorage('hs_difficulty', currentDifficulty);
             activeRetryLogId = null;
             renderHomeView();
             toast(`난이도를 [${newDiff}]으로 변경하여 새로운 문제를 출제했어!`);
@@ -1752,7 +2253,7 @@
     // 설정 탭 이벤트
     $('level-select').onchange = e => {
       level = e.target.value;
-      localStorage.setItem('hs_level', level);
+      safeSetStorage('hs_level', level);
       currentVariant = 0;
       customTemplateId = null;
       activeRetryLogId = null;
@@ -1764,7 +2265,7 @@
     if (themeSelect) {
       themeSelect.onchange = e => {
         themePreference = normalizeTheme(e.target.value);
-        localStorage.setItem('hs_theme', themePreference);
+        safeSetStorage('hs_theme', themePreference);
         applyTheme(themePreference);
         const labelMap = {
           system: '시스템 설정 따름',
@@ -1779,7 +2280,7 @@
     if (retryModeSelect) {
       retryModeSelect.onchange = e => {
         retryModeEnabled = e.target.value === 'on';
-        localStorage.setItem('hs_retry_mode', retryModeEnabled ? 'on' : 'off');
+        safeSetStorage('hs_retry_mode', retryModeEnabled ? 'on' : 'off');
         toast(retryModeEnabled
           ? '1회 자력 재도전 모드를 켰어요 💡'
           : '즉시 채점 모드로 전환했어요');
@@ -1808,8 +2309,12 @@
 
     $('export-btn').onclick = () => {
       const backup = {
+        schemaVersion: BACKUP_SCHEMA_VERSION,
         exportedAt: new Date().toISOString(),
         level,
+        difficulty: currentDifficulty,
+        theme: themePreference,
+        retryMode: retryModeEnabled ? 'on' : 'off',
         progress,
         history,
         practiceLog,
@@ -1822,9 +2327,71 @@
       a.href = url;
       a.download = `harusuhak_backup_${formatDateKey()}.json`;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast('학습 기록 JSON 백업 파일을 저장했어');
     };
+
+    const importBtn = $('import-btn');
+    const importFileInput = $('import-file-input');
+    if (importBtn && importFileInput) {
+      importBtn.onclick = () => {
+        importFileInput.click();
+      };
+      importFileInput.onchange = async e => {
+        const file = e.target && e.target.files ? e.target.files[0] : null;
+        if (!file) return;
+        try {
+          if (file.size > MAX_BACKUP_FILE_BYTES) {
+            toast('백업 파일이 너무 커요. (최대 2MB)');
+            return;
+          }
+          const rawText = await readFileAsText(file);
+          const parsed = JSON.parse(rawText);
+          const validated = validateAndNormalizeBackup(parsed);
+          if (!validated.ok) {
+            toast(validated.error);
+            return;
+          }
+          const modeSelect = $('import-mode-select');
+          const mode = modeSelect && modeSelect.value === 'overwrite' ? 'overwrite' : 'merge';
+          const modeLabel = mode === 'overwrite' ? '기존 기록 덮어쓰기' : '기존 기록과 병합';
+          const { historyCount, weekCount, logCount, noteCount } = validated.summary;
+          const confirmed = confirm(
+            `백업 파일을 복원할까요? (${modeLabel})\n\n` +
+            `• 일일 학습 기록: ${historyCount}건\n` +
+            `• 주간 달성도: ${weekCount}주\n` +
+            `• 상세 풀이 로그: ${logCount}건\n` +
+            `• 내 메모: ${noteCount}건`
+          );
+          if (!confirmed) {
+            toast('백업 복원을 취소했어요');
+            return;
+          }
+          const saved = applyBackupData(validated.data, mode);
+          toast(saved
+            ? `백업 복원을 완료했어요! (${modeLabel})`
+            : '백업을 화면에 반영했지만 일부 브라우저 저장에 실패했어요.');
+        } catch (_) {
+          toast('JSON 백업 파일을 읽을 수 없어요. 올바른 파일인지 확인해 주세요.');
+        } finally {
+          importFileInput.value = '';
+        }
+      };
+    }
+
+    const storagePersistBtn = $('storage-persist-btn');
+    if (storagePersistBtn) {
+      storagePersistBtn.onclick = async () => {
+        const state = await refreshStoragePersistenceStatus(true);
+        if (state === 'persisted') {
+          toast('브라우저 데이터 영속 보호가 활성화되었어요 🛡️');
+        } else if (state === 'not-persisted') {
+          toast('브라우저가 자동 보호 요청을 허용하지 않았어요. 주기적 JSON 백업을 권장해요.');
+        } else {
+          toast('이 브라우저는 영속 보호 요청을 지원하지 않아요.');
+        }
+      };
+    }
 
     $('reset-btn').onclick = () => {
       if (confirm('이 기기 브라우저에 저장된 모든 학습 기록과 오답노트를 초기화할까요?')) {
@@ -1833,11 +2400,11 @@
         practiceLog = [];
         studyNotes = {};
         variationSolvedCount = 0;
-        localStorage.removeItem('hs_progress');
-        localStorage.removeItem('hs_history');
-        localStorage.removeItem('hs_practice_log');
-        localStorage.removeItem('hs_notes');
-        localStorage.removeItem('hs_variation_count');
+        safeRemoveStorage('hs_progress');
+        safeRemoveStorage('hs_history');
+        safeRemoveStorage('hs_practice_log');
+        safeRemoveStorage('hs_notes');
+        safeRemoveStorage('hs_variation_count');
         currentVariant = 0;
         customTemplateId = null;
         activeRetryLogId = null;
@@ -1845,6 +2412,15 @@
         toast('모든 학습 기록을 초기화했어');
       }
     };
+
+    window.addEventListener('storage', e => {
+      try {
+        if (e && e.storageArea && typeof localStorage !== 'undefined' && e.storageArea !== localStorage) {
+          return;
+        }
+      } catch (_) {}
+      reloadStateFromStorage(e ? e.key : null);
+    });
 
     // PWA 홈 화면 설치 이벤트
     window.addEventListener('beforeinstallprompt', e => {
@@ -1916,4 +2492,5 @@
   applyTheme(themePreference);
   initEvents();
   renderAll();
+  refreshStoragePersistenceStatus(false).catch(() => {});
 })();
