@@ -293,3 +293,19 @@
 - 일회성 node -e 목 검증 → styles.css 중괄호 균형(229/229), export schemaVersion=2, persist/estimate, 비정상 JSON/프로토타입 오염 차단, merge/overwrite 복원, storage 이벤트 멀티탭 동기화, QuotaExceededError 자동 절삭 재시도, SecurityError 무중단 통과
 3. 미해결 / 제안:
 - 실제 브라우저(모바일 Safari/Chrome 및 다크/라이트 테마)에서 JSON 파일 백업·복원 다이얼로그 및 저장소 영속 보호 표시 수동 확인 권장
+
+
+## 2026-12-28 08:06 — 네이티브 HTML `<dialog>` 확인·안내 모달 전환 및 History API 모바일 뒤로가기 탭 탐색 지원
+
+[DONE]
+1. 수정 파일:
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/index.html : #nav-home aria-current="page" 및 공용 <dialog id="app-dialog"> 모달 마크업 추가
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/styles.css : .app-dialog, ::backdrop, @starting-style, .app-dialog-card/.app-dialog-title/.app-dialog-body/.app-dialog-list/.app-dialog-actions/.app-dialog-cancel[hidden]/.app-dialog-confirm.is-danger 및 prefers-reduced-motion 스타일 추가
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/app.js : VALID_TABS, closeActiveDialog/showAppDialog(레거시 confirm/alert 폴백 포함), syncHistoryState, setTab(pushHistory·aria-current), popstate 리스너, 백업 복원·전체 초기화·PWA 설치 안내 모달 전환 및 초기 history 상태 동기화
+2. 검증:
+- node --check app.js && node --check problem-bank.js && node --check sw.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- grep -nE "\b(confirm|alert)\s*\(" app.js → showAppDialog 내부 레거시 폴백(2104, 2106번 줄) 외 직접 호출 0건
+- 일회성 node -e 목 검증 → styles.css 중괄호 균형(247/247), History API pushState/replaceState/popstate 및 aria-current, 모달 취소/배경 클릭/ESC/포커스 복원/popstate 닫힘, showCancel=false 안내 모달, 백업 덮어쓰기/초기화 모달, 레거시 폴백 및 SecurityError 방어 통과
+3. 미해결 / 제안:
+- 실제 모바일 브라우저(Android Chrome / iOS Safari 및 PWA 독립 실행 모드)에서 뒤로가기 제스처 탭 복귀, `<dialog>` 애니메이션·다크/라이트 `::backdrop` 대비 수동 확인 권장
