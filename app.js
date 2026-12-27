@@ -16,6 +16,7 @@
   const MAX_PRACTICE_LOG_ITEMS = 100;
   const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
   const VALID_LEVELS = new Set(['basic', 'middle', 'high', 'life']);
+  const VALID_TABS = new Set(['home', 'curriculum', 'history', 'settings']);
   const SYNCED_STORAGE_KEYS = new Set([
     'hs_level',
     'hs_difficulty',
@@ -260,6 +261,8 @@
   let lastUpdateCheckAt = 0;
   let activeSpeechTarget = null; // 'question' | 'feedback' | null
   let speechToken = 0;
+  let activeDialogResolve = null;
+  let activeDialogTrigger = null;
 
   function safeParseJSON(str, fallback) {
     try {
@@ -2056,14 +2059,204 @@
     }
   }
 
-  function setTab(tabName) {
+  function closeActiveDialog(result = false) {
+    const resolve = activeDialogResolve;
+    const trigger = activeDialogTrigger;
+    activeDialogResolve = null;
+    activeDialogTrigger = null;
+    const dialogEl = $('app-dialog');
+    if (dialogEl) {
+      if (dialogEl.open && typeof dialogEl.close === 'function') {
+        try { dialogEl.close(result ? 'confirm' : 'cancel'); } catch (_) {}
+      }
+      dialogEl.onclose = null;
+      dialogEl.oncancel = null;
+      dialogEl.onclick = null;
+    }
+    const confirmBtn = $('app-dialog-confirm');
+    const cancelBtn = $('app-dialog-cancel');
+    if (confirmBtn) confirmBtn.onclick = null;
+    if (cancelBtn) cancelBtn.onclick = null;
+    if (trigger && typeof trigger.focus === 'function') {
+      try { trigger.focus(); } catch (_) {}
+    }
+    if (typeof resolve === 'function') resolve(Boolean(result));
+  }
+
+  function showAppDialog({
+    title = '',
+    body = '',
+    items = [],
+    confirmLabel = '확인',
+    cancelLabel = '취소',
+    showCancel = true,
+    danger = false
+  } = {}) {
+    const fallbackText = () => {
+      const parts = [];
+      if (title) parts.push(title);
+      if (body) parts.push(body);
+      if (Array.isArray(items) && items.length > 0) {
+        parts.push(items.map(item => `• ${item}`).join('\n'));
+      }
+      const msg = parts.join('\n\n');
+      if (showCancel) {
+        return Promise.resolve(typeof confirm === 'function' ? Boolean(confirm(msg)) : false);
+      }
+      if (typeof alert === 'function') alert(msg);
+      return Promise.resolve(true);
+    };
+
+    const dialogEl = $('app-dialog');
+    const titleEl = $('app-dialog-title');
+    const bodyEl = $('app-dialog-body');
+    const confirmBtn = $('app-dialog-confirm');
+    const cancelBtn = $('app-dialog-cancel');
+
+    const supported = dialogEl
+      && titleEl
+      && bodyEl
+      && confirmBtn
+      && cancelBtn
+      && typeof dialogEl.showModal === 'function'
+      && typeof dialogEl.close === 'function';
+
+    if (!supported) {
+      return fallbackText();
+    }
+
+    if (activeDialogResolve || dialogEl.open) {
+      closeActiveDialog(false);
+    }
+
+    activeDialogTrigger = (typeof document !== 'undefined' && document.activeElement) ? document.activeElement : null;
+    titleEl.textContent = title;
+    bodyEl.innerHTML = '';
+    if (body) {
+      const p = document.createElement('p');
+      p.textContent = body;
+      bodyEl.appendChild(p);
+    }
+    if (Array.isArray(items) && items.length > 0) {
+      const ul = document.createElement('ul');
+      ul.className = 'app-dialog-list';
+      items.forEach(text => {
+        const li = document.createElement('li');
+        li.textContent = text;
+        ul.appendChild(li);
+      });
+      bodyEl.appendChild(ul);
+    }
+
+    confirmBtn.textContent = confirmLabel;
+    confirmBtn.classList.toggle('is-danger', Boolean(danger));
+    cancelBtn.textContent = cancelLabel;
+    cancelBtn.hidden = !showCancel;
+
+    return new Promise(resolve => {
+      activeDialogResolve = resolve;
+      let settled = false;
+
+      const finish = confirmed => {
+        if (settled) return;
+        settled = true;
+        closeActiveDialog(confirmed);
+      };
+
+      confirmBtn.onclick = () => {
+        try {
+          dialogEl.returnValue = 'confirm';
+          dialogEl.close('confirm');
+        } catch (_) {
+          finish(true);
+        }
+        if (!dialogEl.open) finish(true);
+      };
+
+      cancelBtn.onclick = () => {
+        try {
+          dialogEl.returnValue = 'cancel';
+          dialogEl.close('cancel');
+        } catch (_) {
+          finish(false);
+        }
+        if (!dialogEl.open) finish(false);
+      };
+
+      dialogEl.onclick = e => {
+        if (e && e.target === dialogEl) {
+          try {
+            dialogEl.returnValue = 'cancel';
+            dialogEl.close('cancel');
+          } catch (_) {
+            finish(false);
+          }
+          if (!dialogEl.open) finish(false);
+        }
+      };
+
+      dialogEl.oncancel = e => {
+        if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        try {
+          dialogEl.returnValue = 'cancel';
+          dialogEl.close('cancel');
+        } catch (_) {
+          finish(false);
+        }
+        if (!dialogEl.open) finish(false);
+      };
+
+      dialogEl.onclose = () => {
+        finish(dialogEl.returnValue === 'confirm');
+      };
+
+      try {
+        dialogEl.returnValue = '';
+        dialogEl.showModal();
+        if (showCancel && typeof cancelBtn.focus === 'function' && danger) {
+          cancelBtn.focus();
+        } else if (typeof confirmBtn.focus === 'function') {
+          confirmBtn.focus();
+        }
+      } catch (_) {
+        activeDialogResolve = null;
+        activeDialogTrigger = null;
+        dialogEl.onclose = null;
+        dialogEl.oncancel = null;
+        dialogEl.onclick = null;
+        confirmBtn.onclick = null;
+        cancelBtn.onclick = null;
+        fallbackText().then(resolve);
+      }
+    });
+  }
+
+  function syncHistoryState(method, tabName) {
+    try {
+      if (typeof window !== 'undefined' && window.history && typeof window.history[method] === 'function') {
+        window.history[method]({ hsTab: tabName }, '');
+      }
+    } catch (_) {}
+  }
+
+  function setTab(tabName, options = {}) {
+    const normalizedTab = VALID_TABS.has(tabName) ? tabName : 'home';
+    const prevTab = activeTab;
     stopSpeech();
-    activeTab = tabName;
+    activeTab = normalizedTab;
     ['home', 'curriculum', 'history', 'settings'].forEach(t => {
       const view = $(`view-${t}`);
       const nav = $(`nav-${t}`);
-      if (view) view.classList.toggle('active', t === tabName);
-      if (nav) nav.classList.toggle('active', t === tabName);
+      if (view) view.classList.toggle('active', t === normalizedTab);
+      if (nav) {
+        const isCurrent = t === normalizedTab;
+        nav.classList.toggle('active', isCurrent);
+        if (isCurrent) {
+          nav.setAttribute('aria-current', 'page');
+        } else {
+          nav.removeAttribute('aria-current');
+        }
+      }
     });
     const appShell = typeof document.querySelector === 'function' ? document.querySelector('.app-shell') : null;
     if (appShell) {
@@ -2077,6 +2270,9 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
     updateDocumentTitle();
+    if (options.pushHistory !== false && prevTab !== normalizedTab) {
+      syncHistoryState('pushState', normalizedTab);
+    }
   }
 
   function toast(msg) {
@@ -2356,13 +2552,22 @@
           const mode = modeSelect && modeSelect.value === 'overwrite' ? 'overwrite' : 'merge';
           const modeLabel = mode === 'overwrite' ? '기존 기록 덮어쓰기' : '기존 기록과 병합';
           const { historyCount, weekCount, logCount, noteCount } = validated.summary;
-          const confirmed = confirm(
-            `백업 파일을 복원할까요? (${modeLabel})\n\n` +
-            `• 일일 학습 기록: ${historyCount}건\n` +
-            `• 주간 달성도: ${weekCount}주\n` +
-            `• 상세 풀이 로그: ${logCount}건\n` +
-            `• 내 메모: ${noteCount}건`
-          );
+          const confirmed = await showAppDialog({
+            title: `백업 파일을 복원할까요? (${modeLabel})`,
+            body: mode === 'overwrite'
+              ? '현재 기기의 기록을 백업 파일 내용으로 교체합니다. 복원 전 필요한 기록은 먼저 백업해 두세요.'
+              : '기존 학습 기록을 유지한 채 백업 파일의 기록을 안전하게 합칩니다.',
+            items: [
+              `일일 학습 기록: ${historyCount}건`,
+              `주간 달성도: ${weekCount}주`,
+              `상세 풀이 로그: ${logCount}건`,
+              `내 메모: ${noteCount}건`
+            ],
+            confirmLabel: mode === 'overwrite' ? '덮어쓰기 복원' : '병합 복원',
+            cancelLabel: '취소',
+            showCancel: true,
+            danger: mode === 'overwrite'
+          });
           if (!confirmed) {
             toast('백업 복원을 취소했어요');
             return;
@@ -2393,8 +2598,16 @@
       };
     }
 
-    $('reset-btn').onclick = () => {
-      if (confirm('이 기기 브라우저에 저장된 모든 학습 기록과 오답노트를 초기화할까요?')) {
+    $('reset-btn').onclick = async () => {
+      const confirmed = await showAppDialog({
+        title: '학습 기록을 모두 초기화할까요?',
+        body: '이 기기 브라우저에 저장된 일일 학습 기록, 주간 달성도, 오답노트, 내 메모가 모두 삭제되며 되돌릴 수 없어요.',
+        confirmLabel: '전체 초기화',
+        cancelLabel: '취소',
+        showCancel: true,
+        danger: true
+      });
+      if (confirmed) {
         progress = {};
         history = {};
         practiceLog = [];
@@ -2412,6 +2625,18 @@
         toast('모든 학습 기록을 초기화했어');
       }
     };
+
+    window.addEventListener('popstate', e => {
+      const dialogEl = $('app-dialog');
+      if (dialogEl && dialogEl.open && typeof dialogEl.close === 'function') {
+        closeActiveDialog(false);
+      }
+      const stateTab = e && e.state ? e.state.hsTab : null;
+      const targetTab = VALID_TABS.has(stateTab) ? stateTab : 'home';
+      if (targetTab !== activeTab) {
+        setTab(targetTab, { pushHistory: false });
+      }
+    });
 
     window.addEventListener('storage', e => {
       try {
@@ -2436,11 +2661,16 @@
         await deferredInstallPrompt.userChoice;
         deferredInstallPrompt = null;
       } else {
-        alert(
-          '📱 모바일 홈 화면 설치 방법\n\n' +
-          '• iPhone (Safari): 하단 [공유] 버튼 → [홈 화면에 추가] 선택\n' +
-          '• Android (Chrome): 우측 상단 메뉴(⋮) → [앱 설치] 또는 [홈 화면에 추가] 선택'
-        );
+        await showAppDialog({
+          title: '📱 모바일 홈 화면 설치 안내',
+          body: '아래 방법으로 홈 화면에 추가하면 앱처럼 오프라인에서도 바로 학습할 수 있어요.',
+          items: [
+            'iPhone (Safari): 하단 [공유] 버튼 → [홈 화면에 추가] 선택',
+            'Android (Chrome): 우측 상단 메뉴(⋮) → [앱 설치] 또는 [홈 화면에 추가] 선택'
+          ],
+          confirmLabel: '확인',
+          showCancel: false
+        });
       }
     };
 
@@ -2491,6 +2721,14 @@
 
   applyTheme(themePreference);
   initEvents();
+  const initialHistoryTab = (typeof window !== 'undefined' && window.history && window.history.state)
+    ? window.history.state.hsTab
+    : null;
+  if (VALID_TABS.has(initialHistoryTab)) {
+    setTab(initialHistoryTab, { pushHistory: false });
+  } else {
+    syncHistoryState('replaceState', activeTab);
+  }
   renderAll();
   refreshStoragePersistenceStatus(false).catch(() => {});
 })();

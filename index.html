@@ -366,7 +366,7 @@
     <!-- 하단 모바일 앱 내비게이션 바 -->
     <nav class="bottom-nav" aria-label="하단 메뉴">
       <div class="nav-inner">
-        <button type="button" class="nav-item active" id="nav-home">
+        <button type="button" class="nav-item active" id="nav-home" aria-current="page">
           <span class="nav-icon">⌂</span>
           <span>오늘</span>
         </button>
@@ -385,6 +385,18 @@
       </div>
     </nav>
   </div>
+
+  <!-- 공용 확인·안내 네이티브 모달 다이얼로그 -->
+  <dialog class="app-dialog" id="app-dialog" aria-labelledby="app-dialog-title" aria-describedby="app-dialog-body">
+    <div class="app-dialog-card">
+      <h3 class="app-dialog-title" id="app-dialog-title"></h3>
+      <div class="app-dialog-body" id="app-dialog-body"></div>
+      <div class="app-dialog-actions">
+        <button type="button" class="secondary-btn app-dialog-cancel" id="app-dialog-cancel">취소</button>
+        <button type="button" class="primary app-dialog-confirm" id="app-dialog-confirm">확인</button>
+      </div>
+    </div>
+  </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 

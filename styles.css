@@ -1889,6 +1889,120 @@ h1 {
   display: none;
 }
 
+/* 공용 네이티브 <dialog> 모달 */
+.app-dialog {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  width: min(calc(100% - 32px), 380px);
+  max-width: none;
+  border-radius: var(--radius-lg);
+  overflow: visible;
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.app-dialog[open] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@starting-style {
+  .app-dialog[open] {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+.app-dialog::backdrop {
+  background: rgba(15, 18, 14, 0.54);
+  backdrop-filter: blur(4px);
+}
+
+.app-dialog-card {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  box-shadow: var(--shadow-md);
+}
+
+.app-dialog-title {
+  margin: 0 0 10px;
+  font-size: 16.5px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  color: var(--ink);
+}
+
+.app-dialog-body {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--body-subtle);
+  word-break: keep-all;
+}
+
+.app-dialog-body p {
+  margin: 0 0 10px;
+  white-space: pre-line;
+}
+
+.app-dialog-body p:last-child {
+  margin-bottom: 0;
+}
+
+.app-dialog-list {
+  margin: 8px 0 0;
+  padding: 10px 12px 10px 26px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  display: grid;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.app-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.app-dialog-actions .secondary-btn,
+.app-dialog-actions .primary {
+  width: auto;
+  flex: 1;
+  padding: 11px 14px;
+  font-size: 13.5px;
+}
+
+.app-dialog-cancel[hidden] {
+  display: none;
+}
+
+.app-dialog-confirm.is-danger {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border: 1px solid var(--danger-border);
+}
+
+.app-dialog-confirm.is-danger:hover:not(:disabled) {
+  background: var(--wrong-bg);
+  border-color: var(--wrong-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-dialog {
+    transition: none;
+    transform: none;
+  }
+}
+
 @media (min-width: 600px) {
   .app {
     padding-top: 28px;
