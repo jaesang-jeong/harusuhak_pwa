@@ -259,6 +259,11 @@
   let updateRequestedByUser = false;
   let isRefreshingForUpdate = false;
   let lastUpdateCheckAt = 0;
+  const RUNTIME_ERROR_COOLDOWN_MS = 5000;
+  let lastObservedRealDateKey = '';
+  let midnightRolloverTimer = null;
+  let lastRuntimeErrorNoticeAt = 0;
+
   let activeSpeechTarget = null; // 'question' | 'feedback' | null
   let speechToken = 0;
   let activeDialogResolve = null;
@@ -1160,8 +1165,8 @@
       daysGrid.appendChild(btn);
     }
 
-    // 현재 조건에 맞는 문제 생성
-    currentProblem = HaruProblemBank.generateProblem({
+    // 현재 조건에 맞는 문제 생성 (장애 시 2차 기본 문항 -> 비상 폴백 안전 전환)
+    currentProblem = safeGenerateProblem({
       level,
       dayIdx,
       dateKey: dKey,
@@ -2275,6 +2280,229 @@
     }
   }
 
+  function buildEmergencyFallbackProblem(params = {}) {
+    const fallbackLevel = (params.level && HaruProblemBank && HaruProblemBank.CURRICULUM_PACKS && HaruProblemBank.CURRICULUM_PACKS[params.level])
+      ? params.level
+      : 'middle';
+    const pack = (HaruProblemBank && HaruProblemBank.CURRICULUM_PACKS && HaruProblemBank.CURRICULUM_PACKS[fallbackLevel]) || null;
+    const dateKey = params.dateKey || formatDateKey(new Date());
+    return {
+      templateId: 'FALLBACK-01',
+      level: fallbackLevel,
+      levelName: pack ? pack.level : '중등 수학',
+      targetGrade: pack ? pack.targetGrade : '공통 복구 문항',
+      dayIndex: 0,
+      unit: '일차방정식 · 복구 연습',
+      standardCode: '[9수02-04]',
+      standardName: '일차방정식을 풀 수 있고, 이를 활용하여 문제를 해결할 수 있다.',
+      sourceRef: '내장 안전 복구 문항',
+      difficulty: '★★☆ 표준 (중)',
+      difficultyLevel: '중',
+      conceptSummary: '양변에 같은 수를 더하거나 빼고 0이 아닌 같은 수로 나누어 x의 값을 구합니다.',
+      formula: 'ax + b = c  ⇒  x = (c − b) / a',
+      seedString: `FALLBACK-01::${dateKey}::중::v0`,
+      variant: 0,
+      dateKey,
+      question: '일차방정식 2x + 3 = 11 의 해는 얼마인가요?',
+      variablesInfo: { 식: '2x + 3 = 11', 해: 4 },
+      options: ['3', '4', '5', '7'],
+      answerIndex: 1,
+      optionReasons: [
+        '11에서 3을 뺀 값을 다시 확인해 보세요.',
+        '',
+        '상수항 3을 우변으로 이항할 때 부호를 반대로 바꾸어야 합니다.',
+        '2로 나누는 마지막 단계를 빠뜨렸습니다.'
+      ],
+      hint: '먼저 양변에서 3을 빼서 2x의 값을 구한 뒤, 양변을 2로 나누어 보세요.',
+      steps: [
+        '양변에서 3을 빼면 2x = 11 − 3 = 8 입니다.',
+        '양변을 2로 나누면 x = 8 ÷ 2 = 4 입니다.',
+        '원래 식에 x = 4를 대입하면 2(4) + 3 = 11로 성립합니다.'
+      ],
+      isFallback: true
+    };
+  }
+
+  function isValidGeneratedProblem(p) {
+    return Boolean(
+      p
+      && typeof p === 'object'
+      && typeof p.question === 'string'
+      && p.question.trim().length > 0
+      && Array.isArray(p.options)
+      && p.options.length === 4
+      && Number.isInteger(p.answerIndex)
+      && p.answerIndex >= 0
+      && p.answerIndex < 4
+      && Array.isArray(p.steps)
+      && p.steps.length >= 1
+    );
+  }
+
+  function showDayRolloverBanner(newDateKey) {
+    const banner = $('day-rollover-banner');
+    const desc = $('day-rollover-desc');
+    if (desc) {
+      desc.textContent = newDateKey
+        ? `날짜가 ${newDateKey}로 바뀌었어요. 풀이 중인 작업을 마친 뒤 오늘의 공식 문제로 전환할 수 있습니다.`
+        : '날짜가 바뀌어 오늘의 공식 문제를 풀 수 있습니다.';
+    }
+    if (banner) banner.hidden = false;
+  }
+
+  function hideDayRolloverBanner() {
+    const banner = $('day-rollover-banner');
+    if (banner) banner.hidden = true;
+  }
+
+  function showErrorRecoveryBanner(message) {
+    const banner = $('error-recovery-banner');
+    const desc = $('error-recovery-desc');
+    if (desc && message) {
+      desc.textContent = message;
+    }
+    if (banner) banner.hidden = false;
+  }
+
+  function hideErrorRecoveryBanner() {
+    const banner = $('error-recovery-banner');
+    if (banner) banner.hidden = true;
+  }
+
+  function safeGenerateProblem(params) {
+    try {
+      const generated = HaruProblemBank.generateProblem(params);
+      if (isValidGeneratedProblem(generated)) {
+        return generated;
+      }
+      throw new Error('Invalid generated problem payload');
+    } catch (_) {
+      try {
+        const retryParams = {
+          level: (params.level && HaruProblemBank.CURRICULUM_PACKS[params.level]) ? params.level : 'middle',
+          dayIdx: getDayIndexOfWeek(new Date()),
+          dateKey: formatDateKey(new Date()),
+          variant: 0,
+          templateId: null,
+          difficulty: '중'
+        };
+        const recovered = HaruProblemBank.generateProblem(retryParams);
+        if (isValidGeneratedProblem(recovered)) {
+          customTemplateId = null;
+          currentVariant = 0;
+          activeRetryLogId = null;
+          showErrorRecoveryBanner('선택한 문항을 불러오지 못해 오늘의 기본 표준 문제로 안전하게 복구했어요.');
+          return recovered;
+        }
+      } catch (_) {}
+      showErrorRecoveryBanner('문제 생성 중 예기치 않은 오류가 발생해 내장 기본 연습 문제로 전환했어요.');
+      return buildEmergencyFallbackProblem(params);
+    }
+  }
+
+  function hasInProgressUnansweredAttempt() {
+    return !isAnswered && (
+      selectedOption !== null
+      || eliminatedWrongIdx !== null
+      || currentVariant > 0
+      || customTemplateId !== null
+      || activeRetryLogId !== null
+    );
+  }
+
+  function applyDayRollover() {
+    lastObservedRealDateKey = formatDateKey(new Date());
+    simDateObj = null;
+    isDevSimMode = false;
+    currentVariant = 0;
+    customTemplateId = null;
+    activeRetryLogId = null;
+    hideDayRolloverBanner();
+    renderAll();
+    toast('새로운 하루의 공식 문제가 도착했어요 ☀️');
+  }
+
+  function checkDateRollover() {
+    const realTodayKey = formatDateKey(new Date());
+    if (!lastObservedRealDateKey) {
+      lastObservedRealDateKey = realTodayKey;
+      return false;
+    }
+    if (realTodayKey === lastObservedRealDateKey) {
+      return false;
+    }
+    if (isDevSimMode || simDateObj || hasInProgressUnansweredAttempt()) {
+      lastObservedRealDateKey = realTodayKey;
+      showDayRolloverBanner(realTodayKey);
+      return true;
+    }
+    applyDayRollover();
+    return true;
+  }
+
+  function clearMidnightRolloverTimer() {
+    if (midnightRolloverTimer !== null) {
+      clearTimeout(midnightRolloverTimer);
+      midnightRolloverTimer = null;
+    }
+  }
+
+  function scheduleMidnightRollover() {
+    clearMidnightRolloverTimer();
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1, 0);
+    const delayMs = Math.min(Math.max(nextMidnight.getTime() - now.getTime(), 1000), 24 * 60 * 60 * 1000 + 2000);
+    midnightRolloverTimer = setTimeout(() => {
+      midnightRolloverTimer = null;
+      checkDateRollover();
+      scheduleMidnightRollover();
+    }, delayMs);
+    if (midnightRolloverTimer && typeof midnightRolloverTimer.unref === 'function') {
+      midnightRolloverTimer.unref();
+    }
+  }
+
+  function isSameOriginErrorEvent(e) {
+    if (!e || !e.filename) return true;
+    try {
+      if (typeof location === 'undefined' || !location.origin || location.origin === 'null') {
+        return true;
+      }
+      const errUrl = new URL(e.filename, location.href);
+      return errUrl.origin === location.origin;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function handleRuntimeError(detailMsg) {
+    const now = Date.now();
+    if (now - lastRuntimeErrorNoticeAt < RUNTIME_ERROR_COOLDOWN_MS) return;
+    lastRuntimeErrorNoticeAt = now;
+    showErrorRecoveryBanner(
+      detailMsg || '화면 처리 중 일시적인 오류가 발생했어요. 아래 버튼으로 오늘의 공식 문제로 복구할 수 있어요.'
+    );
+    if (typeof document !== 'undefined' && document.getElementById('toast')) {
+      toast('일시적인 오류가 발생했어요. 상단 안내에서 복구할 수 있어요.');
+    }
+  }
+
+  function recoverToTodayProblem() {
+    lastObservedRealDateKey = formatDateKey(new Date());
+    simDateObj = null;
+    isDevSimMode = false;
+    currentVariant = 0;
+    customTemplateId = null;
+    activeRetryLogId = null;
+    hideErrorRecoveryBanner();
+    hideDayRolloverBanner();
+    if (activeTab !== 'home') {
+      setTab('home');
+    }
+    renderAll();
+    toast('오늘의 공식 문제로 안전하게 복구했어요.');
+  }
+
   function toast(msg) {
     const t = $('toast');
     t.textContent = msg;
@@ -2348,11 +2576,13 @@
 
     // 오늘의 공식 문제로 돌아가기 버튼 (변형 문제 풀이 중일 때)
     $('today-origin-btn').onclick = () => {
+      lastObservedRealDateKey = formatDateKey(new Date());
       simDateObj = null;
       isDevSimMode = false;
       currentVariant = 0;
       customTemplateId = null;
       activeRetryLogId = null;
+      hideDayRolloverBanner();
       renderAll();
       toast('오늘 날짜의 공식 문제로 돌아왔어');
     };
@@ -2417,11 +2647,13 @@
     };
 
     $('dev-today-btn').onclick = () => {
+      lastObservedRealDateKey = formatDateKey(new Date());
       simDateObj = null;
       isDevSimMode = false;
       currentVariant = 0;
       customTemplateId = null;
       activeRetryLogId = null;
+      hideDayRolloverBanner();
       renderAll();
       toast('실제 오늘 날짜로 복귀했어');
     };
@@ -2674,6 +2906,19 @@
       }
     };
 
+    // 자정 날짜 전환 및 오류 복구 배너 이벤트
+    const rolloverApplyBtn = $('day-rollover-apply-btn');
+    if (rolloverApplyBtn) rolloverApplyBtn.onclick = applyDayRollover;
+
+    const rolloverDismissBtn = $('day-rollover-dismiss-btn');
+    if (rolloverDismissBtn) rolloverDismissBtn.onclick = hideDayRolloverBanner;
+
+    const errorRecoveryBtn = $('error-recovery-btn');
+    if (errorRecoveryBtn) errorRecoveryBtn.onclick = recoverToTodayProblem;
+
+    const errorRecoveryDismissBtn = $('error-recovery-dismiss-btn');
+    if (errorRecoveryDismissBtn) errorRecoveryDismissBtn.onclick = hideErrorRecoveryBanner;
+
     // PWA 업데이트 배너 및 네트워크 상태 이벤트
     const applyUpdateBtn = $('update-apply-btn');
     if (applyUpdateBtn) applyUpdateBtn.onclick = applyPendingUpdate;
@@ -2702,9 +2947,12 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         stopSpeech();
+        clearMidnightRolloverTimer();
         return;
       }
       if (document.visibilityState !== 'visible') return;
+      checkDateRollover();
+      scheduleMidnightRollover();
       if (!swRegistration || !navigator.onLine) return;
       const now = Date.now();
       if (now - lastUpdateCheckAt >= 30 * 60 * 1000) {
@@ -2713,7 +2961,23 @@
       }
     });
 
-    window.addEventListener('pagehide', stopSpeech);
+    window.addEventListener('focus', () => {
+      checkDateRollover();
+    });
+
+    window.addEventListener('pagehide', () => {
+      stopSpeech();
+      clearMidnightRolloverTimer();
+    });
+
+    window.addEventListener('error', e => {
+      if (!isSameOriginErrorEvent(e)) return;
+      handleRuntimeError();
+    });
+
+    window.addEventListener('unhandledrejection', () => {
+      handleRuntimeError();
+    });
 
     // Service Worker 등록 및 생명주기 연동
     initServiceWorker();
@@ -2730,5 +2994,7 @@
     syncHistoryState('replaceState', activeTab);
   }
   renderAll();
+  lastObservedRealDateKey = formatDateKey(new Date());
+  scheduleMidnightRollover();
   refreshStoragePersistenceStatus(false).catch(() => {});
 })();
