@@ -1780,6 +1780,15 @@ h1 {
   display: none;
 }
 
+.update-banner.is-error-banner {
+  border-color: var(--wrong-border);
+  background: var(--wrong-bg);
+}
+
+.update-banner.is-error-banner .update-banner-text strong {
+  color: var(--wrong-heading);
+}
+
 .update-banner-text {
   display: grid;
   gap: 2px;

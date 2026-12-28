@@ -309,3 +309,18 @@
 - 일회성 node -e 목 검증 → styles.css 중괄호 균형(247/247), History API pushState/replaceState/popstate 및 aria-current, 모달 취소/배경 클릭/ESC/포커스 복원/popstate 닫힘, showCancel=false 안내 모달, 백업 덮어쓰기/초기화 모달, 레거시 폴백 및 SecurityError 방어 통과
 3. 미해결 / 제안:
 - 실제 모바일 브라우저(Android Chrome / iOS Safari 및 PWA 독립 실행 모드)에서 뒤로가기 제스처 탭 복귀, `<dialog>` 애니메이션·다크/라이트 `::backdrop` 대비 수동 확인 권장
+
+
+## 2026-12-29 08:07 — PWA 자정 날짜 전환(Day-Rollover) 자동 감지 및 런타임 장애 복구 계층 도입
+
+[DONE]
+1. 수정 파일:
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/index.html : #day-rollover-banner(자정 날짜 전환 안내), #error-recovery-banner(런타임 오류 복구 안내) 마크업 추가
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/styles.css : .update-banner.is-error-banner 다크/라이트 시맨틱 토큰 변형 스타일 추가
+- /home/jsjeong/agy/agent-loop/.worktrees/harusuhak_pwa/app.js : buildEmergencyFallbackProblem/isValidGeneratedProblem/safeGenerateProblem(2차 기본 문항 및 비상 폴백), hasInProgressUnansweredAttempt/checkDateRollover/applyDayRollover/scheduleMidnightRollover/clearMidnightRolloverTimer, isSameOriginErrorEvent/handleRuntimeError/recoverToTodayProblem, visibilitychange(오프라인 우선)·focus·pagehide·error·unhandledrejection 연동
+2. 검증:
+- node --check app.js && node --check problem-bank.js && node --check sw.js → exit code 0
+- npm test (node test-bank.js) → 총 56개 교육과정 유형, 1568개 변형 문항 전체 무결성 검증 통과 (exit code 0)
+- 일회성 node -e 목 검증 → styles.css 중괄호 균형(249/249), 오프라인 자동 자정 전환, 진행 중 풀이/시뮬레이터 배너 보존 및 수동 전환, 1차 실패 복구·전면 예외 비상 문항 폴백, 동일/타 출처 error 필터·5초 쿨다운·복구 버튼 통과
+3. 미해결 / 제안:
+- 실제 모바일 PWA 환경에서 백그라운드 자정 경과 후 재진입 시 날짜 전환 배너/자동 전환 및 다크/라이트 오류 배너 대비 수동 확인 권장
